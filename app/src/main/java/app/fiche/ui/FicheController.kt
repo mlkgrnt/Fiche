@@ -24,6 +24,7 @@ import app.fiche.data.PackageConfig
 import app.fiche.data.PackageImporter
 import app.fiche.data.StudyCard
 import app.fiche.data.StudyOrder
+import app.fiche.data.groupByPackage
 import app.fiche.render.CardDirection
 import app.fiche.render.FieldMapping
 import app.fiche.render.FieldRole
@@ -140,6 +141,7 @@ data class DownloadedUpdate(
     val version: String,
     val file: File,
     val size: Long,
+    val viaMirror: Boolean = false,
 )
 
 /** State of the in-app update check / download page. */
@@ -149,6 +151,7 @@ data class UpdateUi(
     val error: String? = null,
     val release: ReleaseInfo? = null,
     val hasUpdate: Boolean = false,
+    val checkViaMirror: Boolean = false,
     val downloading: Boolean = false,
     val progress: Float = 0f,
     val downloadError: String? = null,
@@ -196,6 +199,21 @@ class FicheController(private val appContext: Context) {
         private set
     var expandedHomePackages by mutableStateOf<Set<String>>(emptySet())
         private set
+    var expandedHomeVolumes by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    /** Custom display names for packages, keyed by canonical top-level deck name. */
+    var packageAliases by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    /** Deck the home list should scroll to once after a cold start (newest due card's deck). */
+    var homeFocusDeckId by mutableStateOf<Long?>(null)
+        private set
+
+    /** Deck marked "最新到期" on the home list after a cold start; cleared once a deck is opened. */
+    var homeArrivalDeckId by mutableStateOf<Long?>(null)
+        private set
+    private var initialFocusPending = true
     var backupMessage by mutableStateOf<String?>(null)
         private set
     var update by mutableStateOf(UpdateUi())
@@ -214,12 +232,18 @@ class FicheController(private val appContext: Context) {
                 val expanded = runCatching {
                     FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED)).toSet()
                 }.getOrDefault(emptySet())
+                val expandedVolumes = runCatching {
+                    FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED_VOLUMES)).toSet()
+                }.getOrDefault(emptySet())
+                val aliases = runCatching { store.packageAliases() }.getOrDefault(emptyMap())
                 val intervals = FicheStore.decodeCustomIntervals(store.getSetting(KEY_INTERVALS))
                 val (font, fontFallback) = loadStoredFont()
-                LoadedState(mode, expanded, intervals, font, fontFallback)
+                LoadedState(mode, expanded, expandedVolumes, aliases, intervals, font, fontFallback)
             }
             themeMode = loaded.mode
             expandedHomePackages = loaded.expanded
+            expandedHomeVolumes = loaded.expandedVolumes
+            packageAliases = loaded.aliases
             customIntervals = loaded.intervals
             customFont = loaded.font
             if (loaded.fontFallback) notice = "字体文件无法读取，已回退为系统默认字体"
@@ -230,6 +254,8 @@ class FicheController(private val appContext: Context) {
     private data class LoadedState(
         val mode: ThemeMode,
         val expanded: Set<String>,
+        val expandedVolumes: Set<String>,
+        val aliases: Map<String, String>,
         val intervals: CustomIntervals,
         val font: CustomFontUi?,
         val fontFallback: Boolean,
@@ -285,42 +311,117 @@ class FicheController(private val appContext: Context) {
 
     fun refreshHome() {
         scope.launch {
-            val ui = runCatching {
+            val wantFocus = initialFocusPending
+            initialFocusPending = false
+            val loaded = runCatching {
                 withContext(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
-                    HomeUi(
-                        loading = false,
-                        decks = store.decks(now),
-                        notes = store.noteCount(),
-                        cards = store.cardCount(),
-                        reviewedToday = store.reviewedSince(startOfToday()),
-                        totalReviews = store.reviewedSince(0),
+                    HomeLoad(
+                        ui = HomeUi(
+                            loading = false,
+                            decks = store.decks(now),
+                            notes = store.noteCount(),
+                            cards = store.cardCount(),
+                            reviewedToday = store.reviewedSince(startOfToday()),
+                            totalReviews = store.reviewedSince(0),
+                        ),
+                        focusDeckId = if (wantFocus) store.newestDueDeckId(now) else null,
                     )
                 }
-            }.getOrElse { error ->
-                HomeUi(loading = false).also { notice = "读取数据失败：${error.message}" }
             }
-            home = ui
+            loaded.onSuccess { result ->
+                home = result.ui
+                result.focusDeckId?.let { applyHomeFocus(it) }
+            }.onFailure { error ->
+                home = HomeUi(loading = false)
+                notice = "读取数据失败：${error.message}"
+            }
         }
     }
 
+    private data class HomeLoad(val ui: HomeUi, val focusDeckId: Long?)
+
+    /**
+     * Expands the package and 卡册 around [deckId] when needed and asks the home list to scroll
+     * there. Called once after a cold start so reopening the app lands on the deck that holds
+     * the newest due card.
+     */
+    private fun applyHomeFocus(deckId: Long) {
+        val deck = home.decks.firstOrNull { it.id == deckId } ?: return
+        val group = groupByPackage(home.decks).firstOrNull { it.name == deck.packageName }
+        var changed = false
+        if (group != null && !group.isSingleDeck && deck.packageName !in expandedHomePackages) {
+            expandedHomePackages = expandedHomePackages + deck.packageName
+            changed = true
+        }
+        val volumeKey = deck.volumeKey
+        if (volumeKey != null && volumeKey !in expandedHomeVolumes) {
+            expandedHomeVolumes = expandedHomeVolumes + volumeKey
+            changed = true
+        }
+        if (changed) persistHomeFoldState()
+        homeFocusDeckId = deckId
+        homeArrivalDeckId = deckId
+    }
+
+    fun consumeHomeFocus() {
+        homeFocusDeckId = null
+    }
+
     fun toggleHomePackage(packageName: String) {
-        val next = if (packageName in expandedHomePackages) {
+        expandedHomePackages = if (packageName in expandedHomePackages) {
             expandedHomePackages - packageName
         } else {
             expandedHomePackages + packageName
         }
-        expandedHomePackages = next
+        persistHomeFoldState()
+    }
+
+    fun toggleHomeVolume(volumeKey: String) {
+        expandedHomeVolumes = if (volumeKey in expandedHomeVolumes) {
+            expandedHomeVolumes - volumeKey
+        } else {
+            expandedHomeVolumes + volumeKey
+        }
+        persistHomeFoldState()
+    }
+
+    private fun persistHomeFoldState() {
+        val packages = expandedHomePackages
+        val volumes = expandedHomeVolumes
         scope.launch {
             withContext(Dispatchers.IO) {
-                runCatching { store.setSetting(KEY_HOME_EXPANDED, FicheStore.encodeStringArray(next.toList())) }
+                runCatching {
+                    store.setSetting(KEY_HOME_EXPANDED, FicheStore.encodeStringArray(packages.toList()))
+                    store.setSetting(KEY_HOME_EXPANDED_VOLUMES, FicheStore.encodeStringArray(volumes.toList()))
+                }
             }
+        }
+    }
+
+    /** Renames the display name of a package; blank or the canonical name restores the original. */
+    fun renamePackage(canonicalName: String, newName: String) {
+        val trimmed = newName.trim()
+        val alias = trimmed.takeIf { it.isNotEmpty() && it != canonicalName }
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { store.setPackageAlias(canonicalName, alias) }
+            }
+            result.onSuccess {
+                packageAliases = if (alias == null) {
+                    packageAliases - canonicalName
+                } else {
+                    packageAliases + (canonicalName to alias)
+                }
+                notice = if (alias == null) "已恢复卡包原名「$canonicalName」" else "已重命名为「$alias」"
+            }.onFailure { notice = "重命名失败：${it.message}" }
         }
     }
 
     // ------------------------------------------------------------------ study
 
     fun openStudy(deckId: Long, deckName: String) {
+        homeArrivalDeckId = null
         navigate(Screen.Study(deckId, deckName))
         study = StudyUi(deckId = deckId, deckName = deckName, loading = true)
         scope.launch {
@@ -900,6 +1001,7 @@ class FicheController(private val appContext: Context) {
                         error = null,
                         release = check.release,
                         hasUpdate = check.hasUpdate,
+                        checkViaMirror = check.viaMirror,
                     )
                 },
                 onFailure = { error ->
@@ -924,16 +1026,21 @@ class FicheController(private val appContext: Context) {
                 withContext(Dispatchers.IO) {
                     val existingOk = target.isFile && target.length() > 0 &&
                         (release.apkSize <= 0L || target.length() == release.apkSize)
-                    val size = if (existingOk) {
-                        target.length()
+                    if (existingOk) {
+                        DownloadedUpdate(release.version, target, target.length())
                     } else {
-                        Updater.downloadApk(url, target, Updater.userAgent(BuildConfig.VERSION_NAME)) { p ->
-                            withContext(Dispatchers.Main.immediate) {
-                                update = update.copy(progress = p)
-                            }
-                        }
+                        val outcome = Updater.downloadApk(
+                            url = url,
+                            target = target,
+                            userAgent = Updater.userAgent(BuildConfig.VERSION_NAME),
+                            onProgress = { p ->
+                                withContext(Dispatchers.Main.immediate) {
+                                    update = update.copy(progress = p)
+                                }
+                            },
+                        )
+                        DownloadedUpdate(release.version, target, outcome.size, outcome.viaMirror)
                     }
-                    DownloadedUpdate(release.version, target, size)
                 }
             }
             result.onSuccess { downloaded ->
@@ -989,6 +1096,7 @@ class FicheController(private val appContext: Context) {
     private companion object {
         const val KEY_THEME = "theme_mode"
         const val KEY_HOME_EXPANDED = "home_expanded"
+        const val KEY_HOME_EXPANDED_VOLUMES = "home_expanded_volumes"
         const val KEY_INTERVALS = "custom_intervals"
         const val KEY_FONT = "custom_font"
         const val MAX_FONT_BYTES = 32L * 1024 * 1024

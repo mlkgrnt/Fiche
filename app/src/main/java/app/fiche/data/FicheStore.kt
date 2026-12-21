@@ -55,6 +55,21 @@ class FicheStore(private val helper: FicheDb) {
             if (c.moveToFirst()) c.getString(0) else null
         }
 
+    /**
+     * Deck holding the due card that became due most recently (largest due timestamp ≤ now,
+     * newest card first on ties). Used to scroll the home list to the freshest due deck on launch.
+     */
+    fun newestDueDeckId(now: Long): Long? =
+        db.rawQuery(
+            """
+            SELECT c.deck_id FROM cards c
+            WHERE c.suspended = 0 AND c.due <= ?
+            ORDER BY c.due DESC, c.id DESC
+            LIMIT 1
+            """.trimIndent(),
+            arrayOf(now.toString()),
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
     fun deckCount(): Int =
         db.rawQuery("SELECT COUNT(*) FROM decks", null).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
@@ -446,6 +461,37 @@ class FicheStore(private val helper: FicheDb) {
         setSetting(packageConfigKey(packageName), encodePackageConfig(config))
     }
 
+    // ------------------------------------------------------------------ package display names (aliases)
+
+    /**
+     * Custom display names keyed by the canonical top-level deck name. Renaming never touches
+     * deck paths, note types or configs, so re-importing the same .apkg keeps the new name.
+     */
+    fun packageAliases(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        db.rawQuery(
+            "SELECT key, value FROM meta WHERE key GLOB '$PACKAGE_ALIAS_PREFIX*' ORDER BY key",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val canonical = c.getString(0).removePrefix(PACKAGE_ALIAS_PREFIX)
+                val alias = c.getString(1).trim()
+                if (canonical.isNotEmpty() && alias.isNotEmpty() && alias != canonical) out[canonical] = alias
+            }
+        }
+        return out
+    }
+
+    /** Sets the display name of a package; blank or the canonical name clears the alias. */
+    fun setPackageAlias(canonical: String, alias: String?) {
+        val trimmed = alias?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed == canonical) {
+            db.delete("meta", "key = ?", arrayOf("$PACKAGE_ALIAS_PREFIX$canonical"))
+        } else {
+            setSetting("$PACKAGE_ALIAS_PREFIX$canonical", trimmed)
+        }
+    }
+
     /** Stores (or refreshes) a package's note type with the mapping currently applied to it. */
     fun upsertNoteType(
         packageName: String,
@@ -786,6 +832,7 @@ class FicheStore(private val helper: FicheDb) {
             }
         }
 
+        private const val PACKAGE_ALIAS_PREFIX = "package_alias:"
         private fun packageConfigKey(packageName: String): String = "package_config:$packageName"
 
         fun encodePackageConfig(config: PackageConfig): String = JSONObject().apply {

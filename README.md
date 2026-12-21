@@ -4,14 +4,16 @@
 
 把 Anki 牌组（`.apkg`）收进一张干净的卡片。
 
-Fiche 是一个独立的 Android 原生闪卡应用（Kotlin + Jetpack Compose + Material3）：**本地导入 `.apkg`、按字段角色重新排版、用 FSRS-6 安排复习**。名字取自法语 *fiche*（索引卡）。数据只存本机；只有用户主动点击「检查更新 / 下载 APK」时才会访问 GitHub。
+Fiche 是一个独立的 Android 原生闪卡应用（Kotlin + Jetpack Compose + Material3）：**本地导入 `.apkg`、按字段角色重新排版、用 FSRS-6 安排复习**。名字取自法语 *fiche*（索引卡）。数据只存本机；只有用户主动点击「检查更新 / 下载 APK」时才会访问 GitHub（直连失败时自动改用备用镜像）。
 
-当前版本：**v0.6.0**（Android 13+，GPL-3.0）
+当前版本：**v0.7.0**（Android 13+，GPL-3.0）
 
 <p>
-  <img src="docs/screenshots/home.png" width="200" alt="主页" />
+  <img src="docs/screenshots/home.png" width="200" alt="主页：卡包 → 卡册 → 牌组" />
+  <img src="docs/screenshots/home-volumes.png" width="200" alt="卡册折叠" />
   <img src="docs/screenshots/card-custom-fields.png" width="200" alt="学习卡片" />
   <img src="docs/screenshots/custom-fields.png" width="200" alt="自定义字段" />
+  <img src="docs/screenshots/rename.png" width="200" alt="卡包重命名" />
   <img src="docs/screenshots/updates.png" width="200" alt="下载与更新" />
 </p>
 
@@ -25,6 +27,11 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 ## 功能
 
 - **导入 `.apkg`**：支持现代官方导出（`collection.anki21b`，schema 18）、旧版官方导出（`collection.anki21`）、第三方导出（genanki 等，`collection.anki2`）。导入预览列出包格式、牌组、笔记类型与字段猜测，可当场调整版式与映射。按 `guid` 去重：重导入只更新正文，**保留已有复习进度**；媒体解压带目录穿越防护。
+- **卡包 → 卡册 → 牌组**（v0.7.0）
+  - 牌组路径里包名下的第一层子文件夹就是**卡册**（例如 `西语速通 ELE A1A2::A1`、`::A2`）；主页按三级展示，卡包与卡册都可以独立折叠，折叠状态持久化，下次打开保持一致。
+  - 只有一层直属牌组的包不显示多余层级；卡册内牌组缩进显示卡册内路径，名字保持叶子名。
+  - **卡包重命名**：主页包行 → 设置 → 「重命名」。只改 Fiche 里的显示名称，不改牌组路径，学习进度、包配置与导入去重都不受影响；包设置里会标注「原始名称」；留空或点「恢复原名」即恢复；重新导入同一个 `.apkg` 仍会归到这个卡包。
+  - **自动定位最新到期**：冷启动时找到最新到期的卡片，自动展开它所在的卡包与卡册并滚动到对应牌组，牌组卡上标注「最新到期」徽标；从学习页、包设置、卡片库返回主页时保持原来的滚动位置。
 - **字段模型与自定义字段**（v0.6.0）
   - 14 个内置分类：6 个固定角色（`词条 / 释义 / 翻译 / 例句 / 读音 / 图片`）+ 8 个附加分类（`词性 / 同义词 / 反义词 / 搭配 / 词形 / 词源 / 备注 / 附加`）。
   - 内置分类**不能删除，但可以禁用**；禁用后即使字段仍映射到它，也不会出现在卡片上。
@@ -37,7 +44,7 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 - **卡片库与编辑**：搜索（词条 / 释义 / 翻译 / 例句 / 附加 / 标签）；按包 → 卡组折叠浏览；编辑笔记、重置单卡进度、删除笔记。
 - **外观**：跟随系统 / 浅色 / 深色；**自定义字体**（`.ttf` / `.otf`，同时作用于应用界面和卡片正文，损坏或无法解析时自动回退系统默认字体并提示）。
 - **本机数据**：导出备份 `.zip`、清空全部数据（保留主题、字体、评分间隔与包设置）。
-- **下载与更新**：设置 → 关于与更新 → 「下载与更新」。手动检查 GitHub Releases 最新版本、应用内下载 `.apk`、引导安装；附仓库地址与发布页入口。
+- **下载与更新**：设置 → 关于与更新 → 「下载与更新」。手动检查 GitHub Releases 最新版本、应用内下载 `.apk`、引导安装；附仓库地址与发布页入口。**GitHub 直连失败或限流时自动改用备用镜像**（`gh-proxy.org` / `gh-proxy.com` / `ghfile.geekertao.top`），检查更新与下载 APK 都会自动回退，界面会标明「已通过备用镜像获取更新信息」/「· 备用镜像」。
 
 ## 能力边界
 
@@ -85,11 +92,19 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 ### 网络、隐私与更新
 
 - **默认完全离线**：除「下载与更新」页外，应用不发起任何网络请求（Manifest 中声明了 `INTERNET` 权限，仅用于检查更新与下载 APK）。
-- 检查更新只访问 `api.github.com/repos/mlkgrnt/Fiche/releases/latest`；下载只访问 Release 附件地址；设置页的仓库 / 发布页按钮只是交给系统浏览器打开。
+- 检查更新默认访问 `api.github.com/repos/mlkgrnt/Fiche/releases/latest`；下载默认访问 Release 附件地址；设置页的仓库 / 发布页按钮只是交给系统浏览器打开。
+- **备用镜像兜底**：直连 GitHub 失败（HTTP 非 2xx、限流 403、连接超时、DNS 失败、内容无法解析）时，按顺序改走 `https://gh-proxy.org/`、`https://gh-proxy.com/`、`https://ghfile.geekertao.top/` 这三个第三方反代（把原始 GitHub 地址原样拼在镜像前缀后面），第一个成功即返回。检查更新与下载 APK 各自独立回退；全部失败时提示「GitHub 与备用镜像均不可用」。镜像由第三方运营，Fiche 只发送公开的 Release 请求，不携带账号、设备信息或用户数据，但请求本身会经过镜像服务器。仓库还没有发布任何 Release（HTTP 404）属于确定结论，不会回退镜像。
 - **不自动检查更新**，也不后台下载；没有统计、埋点、账号或广告。
 - 更新只识别 Release 中**第一个 `.apk` 附件**，不支持增量更新；安装需要用户允许 Fiche「安装未知应用」。
 - 正式版使用固定发布密钥签名；**debug 构建与正式版签名不同，不能互相覆盖安装**。卸载应用会同时删除本机全部数据（牌组、进度、字体）。
 - 版本比较只比较点分数字段，忽略 `-rc` / `-beta` 等预发布后缀（`v0.6.0` 与 `0.6.0-rc.1` 视为同一版本）。
+
+### 卡包、卡册与重命名
+
+- **卡册**只是 Fiche 对牌组路径的展示分组：包名之后的第一段就是卡册（`包::卡册::…牌组`）。不会改名、移动或合并导入的牌组，也不改变 Anki 里的任何结构；包下只有直属牌组、没有子文件夹时不会凭空产生卡册。
+- **重命名**只保存显示别名（`meta` 表 `package_alias:<原始包名>`），`decks.name` 与完整牌组路径保持原样；因此导出备份、学习进度、包配置、字段映射与重导入去重都以原始包名为准。别名可以随时改回原名或清除。
+- 冷启动的「最新到期」按卡片到期时间（`due`）倒序取最新一张未暂停的到期卡（含新卡）所在牌组；若没有任何已到期卡片则不滚动。折叠状态与别名都只存在本机。
+- 从学习页返回保持滚动位置依赖主页列表实例在本次进程生命周期内保持存活；应用被系统回收后重新启动会回到冷启动逻辑（定位到最新到期牌组）。
 
 ### 平台
 
@@ -153,8 +168,8 @@ app/     Android 应用（Compose + Material3）
   data/    FicheDb / AndroidSqlDriver / FicheStore / Domain / PackageImporter
   ui/      FicheApp（导航 + 主题）/ FicheController（状态机）/ 各 Screen / Blocks / MappingDialog
   ui/theme/Theme、CustomFont（自定义字体加载与回退）
-  update/  Updater（GitHub Releases 检查、解析与 APK 下载）
-  src/test/ UpdaterTest（版本比较、User-Agent、仓库常量）
+  update/  Updater（GitHub Releases 检查、解析、APK 下载与备用镜像回退）
+  src/test/ UpdaterTest（版本比较、镜像回退）、HomeGroupingTest（卡包 / 卡册 / 牌组分组）
 apkg/    纯 JVM 的 .apkg 解析模块（无 Android 依赖，JUnit 可单测）
 srs/     纯 JVM 的 FSRS-6 调度器（与 py-fsrs 对齐，黄金序列单测）
 render/  纯 JVM 的降级 HTML 解析 + 字段映射猜测 + 四种版式渲染（jsoup）
@@ -167,7 +182,7 @@ gradle/libs.versions.toml 版本清单
 ## 数据与存储
 
 - 本地 SQLite（`FicheDb`，schema **v4**）：`decks` / `notes`（含 `raw_fields`）/ `note_types`（含 `roles`、`custom_fields`、`disabled`）/ `cards` / `revlogs` / `meta`。
-- `meta` 里保存：主题、自定义字体名、评分间隔、包配置（`package_config:<包名>`）、主页折叠状态等。
+- `meta` 里保存：主题、自定义字体名、评分间隔、包配置（`package_config:<包名>`）、主页折叠状态（`home_expanded` 卡包、`home_expanded_volumes` 卡册）与卡包显示别名（`package_alias:<包名>`）等。
 - 从 v3 升级到 v4 时自动 `ALTER TABLE note_types` 增加 `custom_fields`、`disabled` 两列，已有数据与复习进度保留。
 - 应用私有目录存储，不申请存储权限；备份导出通过系统文件选择器写到用户指定位置。
 
@@ -176,19 +191,19 @@ gradle/libs.versions.toml 版本清单
 环境：JDK 17，Android SDK（`local.properties` 指向 SDK 路径），Gradle 8.13（wrapper）。
 
 ```bash
-./gradlew :apkg:test :srs:test :render:test :app:testDebugUnitTest   # 单测 37 个
+./gradlew :apkg:test :srs:test :render:test :app:testDebugUnitTest   # 单测 49 个
 ./gradlew :app:assembleDebug                                        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease                                      # 需要 keystore.properties，见下
 ```
 
-单元测试分布（共 37 个，全部通过）：
+单元测试分布（共 49 个，全部通过）：
 
 | 模块 | 数量 | 覆盖内容 |
 | --- | --- | --- |
 | `:apkg` | 6 | 现代 / 旧版 / 第三方 `.apkg` 解析、zstd 与 protobuf 媒体清单、`ProtoReader` |
 | `:srs` | 6 | FSRS-6 与 py-fsrs 黄金序列对齐、四键评分、状态流转 |
 | `:render` | 20 | 降级 HTML、字段角色猜测（含西语变位表真实字段）、自定义字段拆分与改名、内置分类禁用、自定义卡面、反向、填空 |
-| `:app` | 5 | 版本比较（含 `v` 前缀与预发布后缀）、User-Agent、仓库常量 |
+| `:app` | 17 | `UpdaterTest`（版本比较、User-Agent、仓库常量、镜像地址拼接、检查更新与下载的回退 / 直连成功 / 404 不回退 / 全部失败）；`HomeGroupingTest`（路径拆分、卡册分组、直属牌组与卡册共存、单牌组包、排序） |
 
 发布签名：在仓库根目录创建 `keystore.properties`（已加入 `.gitignore`，**不要提交**）：
 
@@ -213,6 +228,7 @@ cd /x/better-anki && GRADLE_USER_HOME='E:\fiche-tools\gradle-home' ./gradlew :ap
 
 ## 版本历史
 
+- **v0.7.0** — 卡包 → 卡册 → 牌组三级层级（卡册 = 包下第一层子文件夹，可独立折叠并记住状态）；卡包重命名（仅显示别名，不改路径与进度）；学习页返回主页保持滚动位置；冷启动自动展开并定位到最新到期卡所在牌组，牌组标注「最新到期」；检查更新与下载 APK 增加备用镜像兜底（gh-proxy 等）。
 - **v0.6.0** — 字段模型重构：内置 14 分类可禁用不可删 + 自定义字段（命名、改名、删除、新建、独立成段、卡面/答案分别开关）；西语「变位形式」等字段自动识别为词形；映射编辑器重做（下拉菜单 + 内置分类开关 + 自定义字段管理）；schema v4；自定义字体（界面 + 卡片，异常回退）；新图标与启动器图标；「下载与更新」页（检查更新、应用内下载 APK、安装引导、GitHub 仓库入口）。
 - **v0.5.0** — 卡组左滑「↻ 重置 / ✓ 已学会」；四键统一风格与「分钟」标签；自定义评分间隔；字段映射改为下拉菜单与 14 种字段角色；schema v3。
 - **v0.4.0** — 包折叠与底部导航；包设置（学习顺序 / 方向 / 自定义卡面与答案字段 / 映射调整重算正文）；卡片库改为包 → 卡组折叠；移除低信息量标语。

@@ -26,29 +26,73 @@ data class DeckSummary(
     /** Top-level Anki deck this deck belongs to; settings and folding are scoped to it. */
     val packageName: String get() = name.substringBefore("::")
 
-    /** Path shown inside its package, e.g. "A::B" for "Pkg::A::B"; null for a top-level deck. */
+    /** Path shown inside its package, e.g. "A1::V_01" for "Pkg::A1::V_01"; null for a top-level deck. */
     val pathInPackage: String? get() = if (name.contains("::") && packageName != name) {
         name.removePrefix(packageName).removePrefix("::")
     } else null
+
+    /**
+     * First folder below the package — the 卡册 (volume) this deck lives in.
+     * "Pkg::A1::V_01" → "A1"; decks directly under the package (or the single deck itself) → null.
+     */
+    val volumeName: String? get() = pathInPackage?.takeIf { it.contains("::") }?.substringBefore("::")
+
+    /** Stable fold key of the volume, e.g. "Pkg::A1"; null when the deck is not inside a volume. */
+    val volumeKey: String? get() = volumeName?.let { "$packageName::$it" }
+
+    /** Path between the volume and the deck leaf, e.g. "Unit 1" in "Pkg::A1::Unit 1::V_01"; null if none. */
+    val pathInVolume: String? get() {
+        val path = pathInPackage ?: return null
+        val rest = path.substringAfter("::", missingDelimiterValue = "")
+        if (rest.isEmpty() || rest == path) return null
+        return rest.substringBeforeLast("::", missingDelimiterValue = "").ifEmpty { null }
+    }
 }
 
-/** All decks that live under one top-level Anki deck. */
-data class PackageGroup(
+/** Decks that live inside one mid-level folder (卡册) of a package, e.g. A1 / A2. */
+data class VolumeGroup(
+    val packageName: String,
     val name: String,
     val decks: List<DeckSummary>,
 ) {
+    /** Equals the Anki path of the folder, e.g. "西语速通 ELE A1A2::A1"; also the fold-state key. */
+    val key: String get() = "$packageName::$name"
     val total: Int get() = decks.sumOf { it.total }
     val due: Int get() = decks.sumOf { it.due }
     val newCards: Int get() = decks.sumOf { it.newCards }
-
-    /** A package with a single deck named exactly like the package needs no extra fold step. */
-    val isSingleDeck: Boolean get() = decks.size == 1 && decks[0].name == name
 }
 
-/** Groups decks by top-level name, sorted case-insensitively. */
+/** All decks that live under one top-level Anki deck (卡包), structured as package → 卡册 → 牌组. */
+data class PackageGroup(
+    val name: String,
+    /** Decks sitting directly under the package (no volume folder in between). */
+    val decks: List<DeckSummary>,
+    /** Mid-level folders (卡册) below the package, sorted by name. */
+    val volumes: List<VolumeGroup> = emptyList(),
+) {
+    /** Every deck of the package: direct decks first, then the decks of each volume. */
+    val allDecks: List<DeckSummary> get() = decks + volumes.flatMap { it.decks }
+    val total: Int get() = allDecks.sumOf { it.total }
+    val due: Int get() = allDecks.sumOf { it.due }
+    val newCards: Int get() = allDecks.sumOf { it.newCards }
+
+    /** A package with a single deck named exactly like the package needs no extra fold step. */
+    val isSingleDeck: Boolean get() = decks.size == 1 && volumes.isEmpty() && decks[0].name == name
+}
+
+/** Groups decks into package → 卡册 → 牌组, sorted case-insensitively at every level. */
 fun groupByPackage(decks: List<DeckSummary>): List<PackageGroup> =
     decks.groupBy { it.packageName }
-        .map { (name, list) -> PackageGroup(name, list.sortedBy { it.name.lowercase() }) }
+        .map { (name, list) ->
+            val direct = list.filter { it.volumeName == null }.sortedBy { it.name.lowercase() }
+            val volumes = list.filter { it.volumeName != null }
+                .groupBy { it.volumeName!! }
+                .map { (volumeName, volumeDecks) ->
+                    VolumeGroup(name, volumeName, volumeDecks.sortedBy { it.name.lowercase() })
+                }
+                .sortedBy { it.name.lowercase() }
+            PackageGroup(name, direct, volumes)
+        }
         .sortedBy { it.name.lowercase() }
 
 /** Order in which a deck's due cards are presented within one study session. */

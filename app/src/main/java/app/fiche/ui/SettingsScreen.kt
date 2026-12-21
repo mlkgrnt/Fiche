@@ -62,7 +62,9 @@ fun SettingsScreen(controller: FicheController) {
     val fontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.importCustomFont(uri)
     }
-    val packageCount = groupByPackage(home.decks).size
+    val packageGroups = groupByPackage(home.decks)
+    val packageCount = packageGroups.size
+    val volumeCount = packageGroups.sumOf { it.volumes.size }
 
     Column(
         Modifier
@@ -189,7 +191,8 @@ fun SettingsScreen(controller: FicheController) {
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-                        StatLine("包", packageCount.toString())
+                        StatLine("卡包", packageCount.toString())
+                        if (volumeCount > 0) StatLine("卡册", volumeCount.toString())
                         StatLine("牌组", home.decks.size.toString())
                         StatLine("笔记", home.notes.toString())
                         StatLine("卡片", home.cards.toString())

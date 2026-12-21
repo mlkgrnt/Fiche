@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -32,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,16 +55,37 @@ import app.fiche.BuildConfig
 import app.fiche.R
 import app.fiche.data.DeckSummary
 import app.fiche.data.PackageGroup
+import app.fiche.data.VolumeGroup
 import app.fiche.data.groupByPackage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-fun HomeScreen(controller: FicheController, onPickFile: () -> Unit) {
+fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile: () -> Unit) {
     val home = controller.home
     val colors = MaterialTheme.colorScheme
     val packages = groupByPackage(home.decks)
+    val aliases = controller.packageAliases
+    val arrivalDeckId = controller.homeArrivalDeckId
+    val rows = homeRows(packages, controller.expandedHomePackages, controller.expandedHomeVolumes)
     var pending by remember { mutableStateOf<PendingDeckAction?>(null) }
+
+    // On a cold start the controller points at the deck of the newest due card; scroll there once
+    // the row is on screen (the package and 卡册 around it have already been expanded).
+    val focusDeckId = controller.homeFocusDeckId
+    LaunchedEffect(focusDeckId, home.loading, rows) {
+        val focus = focusDeckId ?: return@LaunchedEffect
+        if (home.loading) return@LaunchedEffect
+        if (home.decks.none { it.id == focus }) {
+            controller.consumeHomeFocus()
+            return@LaunchedEffect
+        }
+        val index = rows.indexOfFirst { it.focusDeckId == focus }
+        if (index >= 0) {
+            listState.scrollToItem(index)
+            controller.consumeHomeFocus()
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(colors.background)) {
         Column(
@@ -104,61 +127,72 @@ fun HomeScreen(controller: FicheController, onPickFile: () -> Unit) {
                 }
 
                 else -> {
+                    val volumeCount = packages.sumOf { it.volumes.size }
+                    val summary = buildString {
+                        append("${packages.size} 个卡包")
+                        if (volumeCount > 0) append(" · $volumeCount 个卡册")
+                        append(" · ${home.decks.size} 个牌组 · ${home.cards} 张卡片 · 今日已复习 ${home.reviewedToday} 张")
+                    }
                     Text(
-                        text = "${packages.size} 个包 · ${home.decks.size} 个牌组 · ${home.cards} 张卡片 · 今日已复习 ${home.reviewedToday} 张",
+                        text = summary,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(10.dp))
                     LazyColumn(
+                        state = listState,
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 96.dp),
                     ) {
-                        for (group in packages) {
-                            if (group.isSingleDeck) {
-                                val deck = group.decks[0]
-                                item(key = "deck-${deck.id}") {
-                                    SwipeableDeckCard(
-                                        deck = deck,
-                                        showPath = false,
-                                        onStudy = { controller.openStudy(deck.id, deck.name) },
-                                        onSettings = { controller.openPackageSettings(group.name) },
-                                        onMastered = { pending = PendingDeckAction(deck, DeckBulkAction.MASTERED) },
-                                        onReset = { pending = PendingDeckAction(deck, DeckBulkAction.RESET) },
-                                    )
-                                }
-                            } else {
-                                val expanded = group.name in controller.expandedHomePackages
-                                item(key = "pkg-${group.name}") {
-                                    PackageHeader(
-                                        group = group,
-                                        expanded = expanded,
-                                        onToggle = { controller.toggleHomePackage(group.name) },
-                                        onSettings = { controller.openPackageSettings(group.name) },
-                                    )
-                                }
-                                if (expanded) {
-                                    items(group.decks, key = { it.id }) { deck ->
-                                        SwipeableDeckCard(
-                                            deck = deck,
-                                            showPath = true,
-                                            onStudy = { controller.openStudy(deck.id, deck.name) },
-                                            onSettings = null,
-                                            onMastered = { pending = PendingDeckAction(deck, DeckBulkAction.MASTERED) },
-                                            onReset = { pending = PendingDeckAction(deck, DeckBulkAction.RESET) },
-                                        )
-                                    }
-                                }
+                        items(rows, key = { it.key }) { row ->
+                            when (row) {
+                                is HomeRow.SingleDeck -> SwipeableDeckCard(
+                                    deck = row.deck,
+                                    title = aliases[row.group.name] ?: row.group.name,
+                                    sublabel = null,
+                                    badge = if (row.deck.id == arrivalDeckId) "最新到期" else null,
+                                    prominent = true,
+                                    onStudy = { controller.openStudy(row.deck.id, row.deck.name) },
+                                    onSettings = { controller.openPackageSettings(row.group.name) },
+                                    onMastered = { pending = PendingDeckAction(row.deck, DeckBulkAction.MASTERED) },
+                                    onReset = { pending = PendingDeckAction(row.deck, DeckBulkAction.RESET) },
+                                )
+
+                                is HomeRow.PackageHeader -> PackageHeader(
+                                    group = row.group,
+                                    title = aliases[row.group.name] ?: row.group.name,
+                                    expanded = row.expanded,
+                                    onToggle = { controller.toggleHomePackage(row.group.name) },
+                                    onSettings = { controller.openPackageSettings(row.group.name) },
+                                )
+
+                                is HomeRow.VolumeHeader -> VolumeHeader(
+                                    volume = row.volume,
+                                    expanded = row.expanded,
+                                    onToggle = { controller.toggleHomeVolume(row.volume.key) },
+                                )
+
+                                is HomeRow.DeckRow -> SwipeableDeckCard(
+                                    deck = row.deck,
+                                    title = row.deck.leafName,
+                                    sublabel = row.deck.pathInVolume,
+                                    badge = if (row.deck.id == arrivalDeckId) "最新到期" else null,
+                                    prominent = false,
+                                    modifier = if (row.inVolume) Modifier.padding(start = 12.dp) else Modifier,
+                                    onStudy = { controller.openStudy(row.deck.id, row.deck.name) },
+                                    onSettings = null,
+                                    onMastered = { pending = PendingDeckAction(row.deck, DeckBulkAction.MASTERED) },
+                                    onReset = { pending = PendingDeckAction(row.deck, DeckBulkAction.RESET) },
+                                )
+
+                                HomeRow.Footer -> Text(
+                                    text = "v${BuildConfig.VERSION_NAME} · FSRS-6 · 数据仅存本机",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.outline,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
+                                )
                             }
-                        }
-                        item {
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} · FSRS-6 · 数据仅存本机",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.outline,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
-                            )
                         }
                     }
                 }
@@ -195,6 +229,59 @@ fun HomeScreen(controller: FicheController, onPickFile: () -> Unit) {
     }
 }
 
+/** Flat row model of the home list: package header → 卡册 header → deck cards. */
+private sealed interface HomeRow {
+    val key: String
+    val focusDeckId: Long? get() = null
+
+    data class SingleDeck(val group: PackageGroup, val deck: DeckSummary) : HomeRow {
+        override val key: String get() = "deck-${deck.id}"
+        override val focusDeckId: Long get() = deck.id
+    }
+
+    data class PackageHeader(val group: PackageGroup, val expanded: Boolean) : HomeRow {
+        override val key: String get() = "pkg-${group.name}"
+    }
+
+    data class VolumeHeader(val volume: VolumeGroup, val expanded: Boolean) : HomeRow {
+        override val key: String get() = "vol-${volume.key}"
+    }
+
+    data class DeckRow(val deck: DeckSummary, val inVolume: Boolean) : HomeRow {
+        override val key: String get() = "deck-${deck.id}"
+        override val focusDeckId: Long get() = deck.id
+    }
+
+    data object Footer : HomeRow {
+        override val key: String get() = "footer"
+    }
+}
+
+private fun homeRows(
+    packages: List<PackageGroup>,
+    expandedPackages: Set<String>,
+    expandedVolumes: Set<String>,
+): List<HomeRow> = buildList {
+    for (group in packages) {
+        if (group.isSingleDeck) {
+            add(HomeRow.SingleDeck(group, group.decks[0]))
+            continue
+        }
+        val packageExpanded = group.name in expandedPackages
+        add(HomeRow.PackageHeader(group, packageExpanded))
+        if (!packageExpanded) continue
+        for (deck in group.decks) add(HomeRow.DeckRow(deck, inVolume = false))
+        for (volume in group.volumes) {
+            val volumeExpanded = volume.key in expandedVolumes
+            add(HomeRow.VolumeHeader(volume, volumeExpanded))
+            if (volumeExpanded) {
+                for (deck in volume.decks) add(HomeRow.DeckRow(deck, inVolume = true))
+            }
+        }
+    }
+    add(HomeRow.Footer)
+}
+
 @Composable
 private fun EmptyState(onPickFile: () -> Unit) {
     val colors = MaterialTheme.colorScheme
@@ -219,15 +306,20 @@ private fun EmptyState(onPickFile: () -> Unit) {
     }
 }
 
-/** Top-level Anki deck acting as a collapsible package around its sub-decks. */
+/** Top-level Anki deck (卡包) acting as a collapsible group around its 卡册 and decks. */
 @Composable
 private fun PackageHeader(
     group: PackageGroup,
+    title: String,
     expanded: Boolean,
     onToggle: () -> Unit,
     onSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val stats = buildString {
+        if (group.volumes.isNotEmpty()) append("${group.volumes.size} 个卡册 · ")
+        append("${group.allDecks.size} 个牌组 · 共 ${group.total} 张 · 新卡 ${group.newCards}")
+    }
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = colors.surfaceContainerHigh,
@@ -244,7 +336,7 @@ private fun PackageHeader(
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = group.name,
+                            text = title,
                             style = MaterialTheme.typography.titleLarge,
                             color = colors.onSurface,
                             maxLines = 1,
@@ -260,7 +352,7 @@ private fun PackageHeader(
                     }
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "${group.decks.size} 个牌组 · 共 ${group.total} 张 · 新卡 ${group.newCards}",
+                        text = stats,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -276,6 +368,62 @@ private fun PackageHeader(
     }
 }
 
+/** Mid-level folder (卡册) inside a package, e.g. "A1" / "A2"; folds its decks independently. */
+@Composable
+private fun VolumeHeader(
+    volume: VolumeGroup,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "卡册",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.primary,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = volume.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (expanded) "▾" else "▸",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colors.primary,
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${volume.decks.size} 个牌组 · 共 ${volume.total} 张 · 新卡 ${volume.newCards}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            DueBadge(due = volume.due)
+        }
+    }
+}
+
 private enum class DeckBulkAction { MASTERED, RESET }
 
 private data class PendingDeckAction(val deck: DeckSummary, val kind: DeckBulkAction)
@@ -287,7 +435,11 @@ private data class PendingDeckAction(val deck: DeckSummary, val kind: DeckBulkAc
 @Composable
 private fun SwipeableDeckCard(
     deck: DeckSummary,
-    showPath: Boolean,
+    title: String,
+    sublabel: String?,
+    badge: String? = null,
+    prominent: Boolean,
+    modifier: Modifier = Modifier,
     onStudy: () -> Unit,
     onSettings: (() -> Unit)?,
     onMastered: () -> Unit,
@@ -329,7 +481,7 @@ private fun SwipeableDeckCard(
     // away, so the deck name stays readable while both actions are visible.
     val reveal = with(LocalDensity.current) { (-offsetX).toDp() }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .pointerInput(deck.id) {
@@ -346,7 +498,10 @@ private fun SwipeableDeckCard(
     ) {
         DeckCard(
             deck = deck,
-            showPath = showPath,
+            title = title,
+            sublabel = sublabel,
+            badge = badge,
+            prominent = prominent,
             onStudy = {
                 if (open) settle(false) else onStudy()
             },
@@ -468,14 +623,14 @@ private fun DeckActionDialog(
 @Composable
 private fun DeckCard(
     deck: DeckSummary,
-    showPath: Boolean,
+    title: String,
+    sublabel: String?,
+    badge: String?,
+    prominent: Boolean,
     onStudy: () -> Unit,
     onSettings: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val parentLabel = if (showPath) {
-        deck.pathInPackage?.substringBeforeLast("::", missingDelimiterValue = "")?.ifEmpty { null }
-    } else null
     Surface(
         onClick = onStudy,
         shape = RoundedCornerShape(20.dp),
@@ -487,9 +642,18 @@ private fun DeckCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                if (parentLabel != null) {
+                if (badge != null) {
                     Text(
-                        text = parentLabel,
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.primary,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                if (sublabel != null) {
+                    Text(
+                        text = sublabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.outline,
                         maxLines = 1,
@@ -498,8 +662,8 @@ private fun DeckCard(
                     Spacer(Modifier.height(2.dp))
                 }
                 Text(
-                    text = deck.leafName,
-                    style = if (showPath) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    text = title,
+                    style = if (prominent) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                     color = colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

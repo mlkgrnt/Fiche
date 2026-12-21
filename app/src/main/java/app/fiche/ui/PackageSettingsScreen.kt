@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -46,7 +48,9 @@ fun PackageSettingsScreen(controller: FicheController) {
     val ui = controller.packageSettings ?: return
     val colors = MaterialTheme.colorScheme
     val cfg = ui.config
+    val displayName = controller.packageAliases[ui.packageName] ?: ui.packageName
     var editingTypeId by remember { mutableStateOf<Long?>(null) }
+    var renaming by remember { mutableStateOf(false) }
 
     Column(
         Modifier
@@ -60,7 +64,7 @@ fun PackageSettingsScreen(controller: FicheController) {
         ) {
             TextButton(onClick = { controller.back() }) { Text("‹ 返回") }
             Text(
-                text = "包设置",
+                text = "卡包设置",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
@@ -85,20 +89,36 @@ fun PackageSettingsScreen(controller: FicheController) {
             ) {
                 item {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
+                        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = displayName,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { renaming = true }) {
+                                    Text("重命名", color = colors.primary)
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
                             Text(
-                                text = cfgHeader(ui.packageName),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "这些设置作用于「${ui.packageName}」以及它下面的所有牌组。",
+                                text = "这些设置作用于「$displayName」以及它下面的所有卡册和牌组。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(end = 8.dp),
                             )
+                            if (displayName != ui.packageName) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "原始名称：${ui.packageName}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.outline,
+                                    modifier = Modifier.padding(end = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -176,7 +196,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                             if (cfg.customFields) {
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    text = "启用自定义字段后，「学习方向」不再影响排版；填空题的挖空文本始终显示在卡面。下面列出应用内置分类和这个包里定义的自定义字段，点按开关。",
+                                    text = "启用自定义字段后，「学习方向」不再影响排版；填空题的挖空文本始终显示在卡面。下面列出应用内置分类和这个卡包里定义的自定义字段，点按开关。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.outline,
                                 )
@@ -200,14 +220,14 @@ fun PackageSettingsScreen(controller: FicheController) {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Text(
-                                text = "把 .apkg 笔记类型里的原始字段对应到 Fiche 的分类和版式。点开可以调整每个字段的分类、启用或禁用内置分类，或把「附加」拆成多个自定义字段；应用后按原始字段重写这个包里这类笔记的正文，卡片与复习进度不变。",
+                                text = "把 .apkg 笔记类型里的原始字段对应到 Fiche 的分类和版式。点开可以调整每个字段的分类、启用或禁用内置分类，或把「附加」拆成多个自定义字段；应用后按原始字段重写这个卡包里这类笔记的正文，卡片与复习进度不变。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(10.dp))
                             if (ui.noteTypes.isEmpty()) {
                                 Text(
-                                    text = "这个包还没有保存字段映射。用当前版本重新导入同一个 .apkg 后，就能在这里调整（已有的学习进度会保留）。",
+                                    text = "这个卡包还没有保存字段映射。用当前版本重新导入同一个 .apkg 后，就能在这里调整（已有的学习进度会保留）。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.outline,
                                 )
@@ -244,9 +264,54 @@ fun PackageSettingsScreen(controller: FicheController) {
             footerHint = DEFAULT_MAPPING_HINT,
         )
     }
-}
 
-private fun cfgHeader(packageName: String): String = packageName
+    if (renaming) {
+        var name by remember(ui.packageName, displayName) { mutableStateOf(displayName) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("重命名卡包", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("卡包名称") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "只改显示名称，牌组路径与学习进度不变；重新导入同一个 .apkg 仍会归到这个卡包。原始名称「${ui.packageName}」，留空或改回原名即恢复。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        controller.renamePackage(ui.packageName, name)
+                        renaming = false
+                    },
+                    enabled = name.trim().isNotEmpty(),
+                ) { Text("保存") }
+            },
+            dismissButton = {
+                Row {
+                    if (displayName != ui.packageName) {
+                        TextButton(
+                            onClick = {
+                                controller.renamePackage(ui.packageName, "")
+                                renaming = false
+                            },
+                        ) { Text("恢复原名") }
+                    }
+                    TextButton(onClick = { renaming = false }) { Text("取消") }
+                }
+            },
+        )
+    }
+}
 
 private data class CategoryOption(val key: String, val label: String, val custom: Boolean)
 

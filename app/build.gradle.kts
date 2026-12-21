@@ -23,8 +23,8 @@ android {
         applicationId = "app.fiche"
         minSdk = 33
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.6.0"
+        versionCode = 5
+        versionName = "0.7.0"
     }
 
     signingConfigs {
@@ -79,4 +79,6 @@ dependencies {
     implementation(project(":render"))
 
     testImplementation(libs.junit)
+    // android.jar's org.json is a stub in local JVM tests; use the real implementation for Updater tests.
+    testImplementation("org.json:json:20240303")
 }

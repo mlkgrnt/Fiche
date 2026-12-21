@@ -39,6 +39,7 @@ import app.fiche.render.AnkiHtml
 fun BrowseScreen(controller: FicheController) {
     val ui = controller.browse
     val colors = MaterialTheme.colorScheme
+    val aliases = controller.packageAliases
     val searching = ui.query.isNotBlank()
     Column(
         Modifier
@@ -72,7 +73,7 @@ fun BrowseScreen(controller: FicheController) {
         if (searching) {
             SearchResults(controller, ui, colors)
         } else {
-            DeckBrowser(controller, ui, colors)
+            DeckBrowser(controller, ui, colors, aliases)
         }
     }
 }
@@ -107,7 +108,12 @@ private fun ColumnScope.SearchResults(controller: FicheController, ui: BrowseUi,
 }
 
 @Composable
-private fun ColumnScope.DeckBrowser(controller: FicheController, ui: BrowseUi, colors: androidx.compose.material3.ColorScheme) {
+private fun ColumnScope.DeckBrowser(
+    controller: FicheController,
+    ui: BrowseUi,
+    colors: androidx.compose.material3.ColorScheme,
+    aliases: Map<String, String>,
+) {
     when {
         ui.loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = colors.primary)
@@ -123,24 +129,26 @@ private fun ColumnScope.DeckBrowser(controller: FicheController, ui: BrowseUi, c
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             for (group in groupByPackage(ui.decks)) {
-                val multiDeck = group.decks.size > 1
+                val decks = group.allDecks
+                val multiDeck = decks.size > 1
                 if (multiDeck) {
                     item(key = "pkg-${group.name}") {
                         Text(
-                            text = "${group.name} · ${group.decks.size} 个牌组",
+                            text = "${aliases[group.name] ?: group.name} · ${decks.size} 个牌组",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primary,
                             modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
                         )
                     }
                 }
-                for (deck in group.decks) {
+                for (deck in decks) {
                     val expanded = deck.id in ui.expandedDecks
                     val loadingDeck = deck.id in ui.loadingDecks
                     val notes = ui.notesByDeck[deck.id]
                     item(key = "deck-${deck.id}") {
                         DeckFolderRow(
                             deck = deck,
+                            alias = aliases[group.name],
                             bareName = multiDeck,
                             expanded = expanded,
                             loading = loadingDeck,
@@ -184,6 +192,7 @@ private fun ColumnScope.DeckBrowser(controller: FicheController, ui: BrowseUi, c
 @Composable
 private fun DeckFolderRow(
     deck: DeckSummary,
+    alias: String?,
     bareName: Boolean,
     expanded: Boolean,
     loading: Boolean,
@@ -191,7 +200,7 @@ private fun DeckFolderRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val title = if (bareName) deck.leafName else deck.name
+    val title = if (bareName) deck.leafName else (alias ?: deck.name)
     val parentLabel = if (bareName) {
         deck.pathInPackage?.substringBeforeLast("::", missingDelimiterValue = "")?.ifEmpty { null }
     } else null

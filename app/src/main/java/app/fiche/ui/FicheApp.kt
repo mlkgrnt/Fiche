@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -39,6 +40,9 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.startImportFromUri(uri)
     }
+    // Kept above the screen switch so the deck list keeps its scroll position when study,
+    // package settings or other pushed screens return to it.
+    val homeListState = rememberLazyListState()
     LaunchedEffect(initialUri) {
         if (initialUri != null) {
             controller.startImportFromUri(initialUri)
@@ -57,7 +61,7 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
                 Column(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxWidth().weight(1f)) {
                         when (val screen = controller.screen) {
-                            Screen.Home -> HomeScreen(controller) { picker.launch(arrayOf("*/*")) }
+                            Screen.Home -> HomeScreen(controller, homeListState) { picker.launch(arrayOf("*/*")) }
                             Screen.Import -> {
                                 BackHandler { controller.cancelImport() }
                                 ImportScreen(controller)

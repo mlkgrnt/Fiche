@@ -1,9 +1,14 @@
 package app.fiche.update
 
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 
 /** GitHub repository the app checks for updates; shown on the in-app download & update page. */
 object Repo {
@@ -12,6 +17,20 @@ object Repo {
     const val URL = "https://github.com/$OWNER/$NAME"
     const val RELEASES_URL = "$URL/releases"
     const val LATEST_API = "https://api.github.com/repos/$OWNER/$NAME/releases/latest"
+}
+
+/**
+ * Public GitHub reverse proxies used as a fallback when GitHub is unreachable or rate-limited.
+ * They are tried in order; the original GitHub URL is kept intact after the prefix.
+ */
+object Mirrors {
+    val PREFIXES: List<String> = listOf(
+        "https://gh-proxy.org/",
+        "https://gh-proxy.com/",
+        "https://ghfile.geekertao.top/",
+    )
+
+    fun proxied(prefix: String, url: String): String = prefix.trimEnd('/') + "/" + url
 }
 
 /** Latest published GitHub release, reduced to what the update page needs. */
@@ -28,12 +47,31 @@ data class ReleaseInfo(
     val apkSize: Long,
 )
 
-data class UpdateCheck(val release: ReleaseInfo, val hasUpdate: Boolean)
+/** Result of an update check; [viaMirror] is true when GitHub failed and a mirror answered. */
+data class UpdateCheck(
+    val release: ReleaseInfo,
+    val hasUpdate: Boolean,
+    val viaMirror: Boolean = false,
+)
+
+/** Result of an APK download; [viaMirror] is true when a mirror served the file. */
+data class DownloadResult(
+    val size: Long,
+    val viaMirror: Boolean = false,
+)
+
+/** Thrown when GitHub (or a mirror) answers 404: the repository has no published release. */
+private class NoReleaseException : Exception("仓库还没有发布 Release")
+
+/** One update source failed in a way worth retrying on the next source. */
+private class SourceException(message: String) : Exception(message)
 
 /**
  * Minimal GitHub Releases client for the in-app update check and APK download. Uses plain
- * [HttpURLConnection] (no third-party HTTP stack) and only talks to github.com /
- * api.github.com / objects.githubusercontent.com.
+ * [HttpURLConnection] (no third-party HTTP stack). Direct GitHub access is tried first; when
+ * that fails (timeout, DNS, HTTP error, rate limit, unparsable body) the request is retried
+ * through [Mirrors] in order. Only GitHub and those mirrors are ever contacted, and only when
+ * the user taps "检查更新" / "下载".
  */
 object Updater {
 
@@ -57,6 +95,10 @@ object Updater {
             .map { it.toIntOrNull() ?: 0 }
 
     fun userAgent(currentVersion: String): String = "Fiche/$currentVersion (Android)"
+
+    /** Ordered request URLs for [url]: the direct GitHub URL first, then every mirror. */
+    fun candidateUrls(url: String, mirrorPrefixes: List<String> = Mirrors.PREFIXES): List<String> =
+        listOf(url) + mirrorPrefixes.map { Mirrors.proxied(it, url) }
 
     fun parseLatestRelease(json: String): ReleaseInfo {
         val o = JSONObject(json)
@@ -91,17 +133,48 @@ object Updater {
         )
     }
 
-    /** Fetches the latest release and compares it with [currentVersion]. Blocking: call on IO. */
-    fun checkLatest(currentVersion: String): UpdateCheck {
-        val body = httpGet(Repo.LATEST_API, userAgent(currentVersion))
-        val release = parseLatestRelease(body)
-        return UpdateCheck(release, compareVersions(release.version, currentVersion) > 0)
+    /**
+     * Fetches the latest release and compares it with [currentVersion]. Tries [primaryUrl]
+     * (GitHub API by default) and falls back to [mirrorPrefixes] when it fails; a 404 is treated
+     * as authoritative ("no release yet") and does not fall back. Blocking: call on IO.
+     */
+    fun checkLatest(
+        currentVersion: String,
+        primaryUrl: String = Repo.LATEST_API,
+        mirrorPrefixes: List<String> = Mirrors.PREFIXES,
+    ): UpdateCheck {
+        var lastError = "未知错误"
+        for ((index, url) in candidateUrls(primaryUrl, mirrorPrefixes).withIndex()) {
+            try {
+                val body = httpGet(url, userAgent(currentVersion))
+                val release = try {
+                    parseLatestRelease(body)
+                } catch (t: Throwable) {
+                    throw SourceException("返回内容无法解析")
+                }
+                return UpdateCheck(
+                    release = release,
+                    hasUpdate = compareVersions(release.version, currentVersion) > 0,
+                    viaMirror = index > 0,
+                )
+            } catch (e: NoReleaseException) {
+                throw IllegalStateException("仓库还没有发布 Release")
+            } catch (e: SourceException) {
+                lastError = e.message ?: "未知错误"
+            } catch (e: IOException) {
+                lastError = networkMessage(e)
+            } catch (e: Exception) {
+                lastError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            }
+        }
+        throw IllegalStateException("检查更新失败：GitHub 与备用镜像均不可用（$lastError）")
     }
 
     private fun httpGet(url: String, userAgent: String): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 20_000
+            connectTimeout = 6_000
+            readTimeout = 12_000
+            instanceFollowRedirects = true
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", userAgent)
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
@@ -111,14 +184,13 @@ object Updater {
             if (code !in 200..299) {
                 val err = runCatching { conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty() }.getOrDefault("")
                 val message = runCatching { JSONObject(err).optString("message") }.getOrNull().orEmpty()
-                throw IllegalStateException(
-                    when {
-                        code == 404 -> "仓库还没有发布 Release"
-                        code == 403 && message.contains("rate limit", ignoreCase = true) ->
-                            "GitHub API 请求过于频繁，请稍后再试"
-                        else -> "检查更新失败（HTTP $code${if (message.isNotBlank()) " · $message" else ""}）"
-                    }
-                )
+                if (code == 404) throw NoReleaseException()
+                val detail = if (code == 403 && message.contains("rate limit", ignoreCase = true)) {
+                    "GitHub API 请求过于频繁"
+                } else {
+                    "HTTP $code" + if (message.isNotBlank()) " · $message" else ""
+                }
+                throw SourceException(detail)
             }
             return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         } finally {
@@ -127,18 +199,47 @@ object Updater {
     }
 
     /**
-     * Downloads [url] to [target], reporting progress in 0..1. Writes to a `.part` file first so
-     * a cancelled/failed download never leaves a broken APK. Blocking: call on IO.
+     * Downloads the update APK to [target], reporting progress in 0..1. Tries [url] directly first
+     * and retries through [mirrorPrefixes] in order after a failure; progress resets to 0 before
+     * each retry. Each attempt writes to a `.part` file so a failed download never leaves a
+     * broken APK behind. Blocking: call on IO.
      */
     suspend fun downloadApk(
         url: String,
         target: File,
         userAgent: String,
         onProgress: suspend (Float) -> Unit,
+        mirrorPrefixes: List<String> = Mirrors.PREFIXES,
+    ): DownloadResult {
+        var lastError = "未知错误"
+        for ((index, candidate) in candidateUrls(url, mirrorPrefixes).withIndex()) {
+            if (index > 0) onProgress(0f)
+            try {
+                val size = downloadOnce(candidate, target, userAgent, onProgress)
+                return DownloadResult(size = size, viaMirror = index > 0)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = networkMessage(e)
+            } catch (e: Exception) {
+                lastError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+            }
+        }
+        throw IllegalStateException("下载失败：GitHub 与备用镜像均不可用（$lastError）")
+    }
+
+    private suspend fun downloadOnce(
+        url: String,
+        target: File,
+        userAgent: String,
+        onProgress: suspend (Float) -> Unit,
     ): Long {
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, "${target.name}.part")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
+            connectTimeout = 8_000
             readTimeout = 30_000
+            instanceFollowRedirects = true
             setRequestProperty("User-Agent", userAgent)
             setRequestProperty("Accept", "application/octet-stream")
         }
@@ -146,8 +247,6 @@ object Updater {
             val code = conn.responseCode
             if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
             val total = conn.contentLengthLong
-            target.parentFile?.mkdirs()
-            val part = File(target.parentFile, "${target.name}.part")
             var read = 0L
             var lastReport = 0L
             conn.inputStream.use { input ->
@@ -176,8 +275,18 @@ object Updater {
                 part.delete()
             }
             return read
+        } catch (e: Throwable) {
+            runCatching { part.delete() }
+            throw e
         } finally {
             conn.disconnect()
         }
+    }
+
+    private fun networkMessage(e: Throwable): String = when (e) {
+        is SocketTimeoutException -> "连接超时"
+        is UnknownHostException -> "无法解析域名"
+        is ConnectException -> "连接被拒绝"
+        else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
     }
 }

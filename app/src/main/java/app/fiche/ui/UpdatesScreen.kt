@@ -111,7 +111,7 @@ fun UpdatesScreen(controller: FicheController) {
                         Text("从 GitHub Releases 检查最新版本", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "只有点击「检查更新」和「下载 APK」时才会访问 GitHub；其余功能完全离线，数据只存本机。",
+                            text = "只有点击「检查更新」和「下载 APK」时才会联网；直连 GitHub 失败或限流时会自动改用备用镜像（gh-proxy 等）。其余功能完全离线，数据只存本机。",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -148,6 +148,15 @@ fun UpdatesScreen(controller: FicheController) {
                             )
                         }
 
+                        if (ui.checked && ui.error == null && ui.checkViaMirror) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "GitHub 直连失败，已通过备用镜像获取更新信息",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.outline,
+                            )
+                        }
+
                         val release = ui.release
                         if (ui.hasUpdate && release != null) {
                             Spacer(Modifier.height(14.dp))
@@ -168,7 +177,7 @@ fun UpdatesScreen(controller: FicheController) {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            text = "更新包只来自本仓库 GitHub Release 的 .apk 附件。下载完成后点击「安装更新」，系统会弹出安装确认；首次安装需要允许 Fiche「安装未知应用」。安装不会清除本机的牌组与复习进度。",
+                            text = "更新包来自本仓库 GitHub Release 的 .apk 附件；直连 GitHub 失败时会自动改用备用镜像下载。下载完成后点击「安装更新」，系统会弹出安装确认；首次安装需要允许 Fiche「安装未知应用」。安装不会清除本机的牌组与复习进度。",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -283,7 +292,7 @@ private fun ReleaseCard(
 
                     downloaded != null -> {
                         Text(
-                            text = "下载完成（${formatSize(downloaded.size)}），可以安装了",
+                            text = "下载完成（${formatSize(downloaded.size)}${if (downloaded.viaMirror) " · 备用镜像" else ""}），可以安装了",
                             style = MaterialTheme.typography.bodySmall,
                             color = successAccent(),
                         )
