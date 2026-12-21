@@ -59,12 +59,16 @@ class FicheStore(private val helper: FicheDb) {
     /**
      * Deck holding the due card that became due most recently (largest due timestamp ≤ now,
      * newest card first on ties). Used to scroll the home list to the freshest due deck on launch.
+     *
+     * Only cards that have been reviewed at least once ([last_review] set) count: brand-new and
+     * freshly reset cards share the import / reset time as their due stamp, which would otherwise
+     * mark a deck that was never studied as 最新到期.
      */
     fun newestDueDeckId(now: Long): Long? =
         db.rawQuery(
             """
             SELECT c.deck_id FROM cards c
-            WHERE c.suspended = 0 AND c.due <= ?
+            WHERE c.suspended = 0 AND c.due <= ? AND c.last_review IS NOT NULL
             ORDER BY c.due DESC, c.id DESC
             LIMIT 1
             """.trimIndent(),
@@ -367,17 +371,12 @@ class FicheStore(private val helper: FicheDb) {
         arrayOf(noteId.toString()),
     ).firstOrNull()
 
-    fun updateNoteContent(noteId: Long, content: NoteContent, tags: String) {
-        val values = ContentValues().apply {
-            putNoteContent(this, content)
-            put("tags", tags)
-        }
-        db.update("notes", values, "id = ?", arrayOf(noteId.toString()))
-    }
-
-    fun deleteNote(noteId: Long) {
-        db.delete("notes", "id = ?", arrayOf(noteId.toString()))
-    }
+    /** Top-level deck (卡包) of the first deck holding a card of [noteId]; null when orphaned. */
+    fun packageOfNote(noteId: Long): String? =
+        db.rawQuery(
+            "SELECT d.name FROM cards c JOIN decks d ON d.id = c.deck_id WHERE c.note_id = ? LIMIT 1",
+            arrayOf(noteId.toString()),
+        ).use { c -> if (c.moveToFirst()) c.getString(0).substringBefore("::") else null }
 
     fun cardsOfNote(noteId: Long): List<CardRecord> {
         val out = ArrayList<CardRecord>()
@@ -408,20 +407,6 @@ class FicheStore(private val helper: FicheDb) {
             }
         }
         return out
-    }
-
-    fun resetCard(cardId: Long, now: Long) {
-        val values = ContentValues().apply {
-            put("state", CardState.LEARNING.value)
-            put("step", 0)
-            putNull("stability")
-            putNull("difficulty")
-            put("due", now)
-            putNull("last_review")
-            put("reps", 0)
-            put("lapses", 0)
-        }
-        db.update("cards", values, "id = ?", arrayOf(cardId.toString()))
     }
 
     fun deleteDeck(deckId: Long) {

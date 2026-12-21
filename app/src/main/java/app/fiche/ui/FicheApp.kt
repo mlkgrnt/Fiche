@@ -79,9 +79,9 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
                                 BackHandler { controller.back() }
                                 BrowseScreen(controller)
                             }
-                            is Screen.EditNote -> {
+                            is Screen.NoteDetail -> {
                                 BackHandler { controller.back() }
-                                EditNoteScreen(controller)
+                                NoteDetailScreen(controller)
                             }
                             Screen.Settings -> SettingsScreen(controller)
                             is Screen.PackageSettings -> {

@@ -1,6 +1,11 @@
 package app.fiche.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +75,31 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
     val arrivalDeckId = controller.homeArrivalDeckId
     val rows = homeRows(packages, controller.expandedHomePackages, controller.expandedHomeVolumes)
     var pending by remember { mutableStateOf<PendingDeckAction?>(null) }
+
+    // The import button slides away while the list scrolls down so it never sits on top of
+    // deck rows, then returns on any upward scroll or once the list is back at the top.
+    var importButtonVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        var prevIndex = listState.firstVisibleItemIndex
+        var prevOffset = listState.firstVisibleItemScrollOffset
+        snapshotFlow {
+            Triple(
+                listState.isScrollInProgress,
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+            )
+        }.collect { (scrolling, index, offset) ->
+            if (!listState.canScrollBackward) {
+                importButtonVisible = true
+            } else if (scrolling) {
+                val forward = index > prevIndex || (index == prevIndex && offset > prevOffset)
+                val backward = index < prevIndex || (index == prevIndex && offset < prevOffset)
+                if (forward) importButtonVisible = false else if (backward) importButtonVisible = true
+            }
+            prevIndex = index
+            prevOffset = offset
+        }
+    }
 
     // On a cold start the controller points at the deck of the newest due card; scroll there once
     // the row is on screen (the package and 卡册 around it have already been expanded).
@@ -199,12 +230,14 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
             }
         }
 
-        if (!home.loading) {
+        AnimatedVisibility(
+            visible = !home.loading && home.decks.isNotEmpty() && importButtonVisible,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            enter = slideInVertically { it / 2 } + fadeIn(),
+            exit = slideOutVertically { it / 2 } + fadeOut(),
+        ) {
             ExtendedFloatingActionButton(
                 onClick = onPickFile,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp),
                 containerColor = colors.primary,
                 contentColor = colors.onPrimary,
                 shape = RoundedCornerShape(18.dp),

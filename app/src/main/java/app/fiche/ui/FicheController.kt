@@ -28,7 +28,6 @@ import app.fiche.data.groupByPackage
 import app.fiche.render.CardDirection
 import app.fiche.render.FieldMapping
 import app.fiche.render.FieldRole
-import app.fiche.render.NoteContent
 import app.fiche.render.RenderOptions
 import app.fiche.srs.FsrsScheduler
 import app.fiche.srs.IntervalPreview
@@ -67,7 +66,7 @@ sealed interface Screen {
     data class Study(val deckId: Long, val deckName: String) : Screen
     data object Import : Screen
     data object Browse : Screen
-    data class EditNote(val noteId: Long) : Screen
+    data class NoteDetail(val noteId: Long) : Screen
     data object Settings : Screen
     data class PackageSettings(val packageName: String) : Screen
     data object Updates : Screen
@@ -121,11 +120,13 @@ data class BrowseUi(
     val loadingDecks: Set<Long> = emptySet(),
 )
 
-data class EditNoteUi(
+/** Read-only preview of one note: its rendered cards and their schedule state. */
+data class NoteDetailUi(
     val noteId: Long,
     val loading: Boolean = true,
     val note: NoteRow? = null,
     val cards: List<CardRecord> = emptyList(),
+    val options: RenderOptions = RenderOptions(),
     val error: String? = null,
 )
 
@@ -196,7 +197,7 @@ class FicheController(private val appContext: Context) {
         private set
     var browse by mutableStateOf(BrowseUi())
         private set
-    var editNote by mutableStateOf<EditNoteUi?>(null)
+    var noteDetail by mutableStateOf<NoteDetailUi?>(null)
         private set
     var packageSettings by mutableStateOf<PackageSettingsUi?>(null)
         private set
@@ -289,7 +290,7 @@ class FicheController(private val appContext: Context) {
         when (previous) {
             Screen.Home, Screen.Settings -> refreshHome()
             Screen.Browse -> reloadBrowse()
-            is Screen.EditNote -> reloadEdit(previous.noteId)
+            is Screen.NoteDetail -> reloadNoteDetail(previous.noteId)
             is Screen.PackageSettings -> reloadPackageSettings(previous.packageName)
             else -> Unit
         }
@@ -562,7 +563,7 @@ class FicheController(private val appContext: Context) {
         back()
     }
 
-    // ------------------------------------------------------------------ browse & edit
+    // ------------------------------------------------------------------ browse & note preview
 
     fun openBrowse() {
         navigate(Screen.Browse)
@@ -627,56 +628,31 @@ class FicheController(private val appContext: Context) {
         }
     }
 
-    fun openNote(noteId: Long) {
-        navigate(Screen.EditNote(noteId))
-        editNote = EditNoteUi(noteId = noteId, loading = true)
-        reloadEdit(noteId)
+    fun openNoteDetail(noteId: Long) {
+        navigate(Screen.NoteDetail(noteId))
+        noteDetail = NoteDetailUi(noteId = noteId, loading = true)
+        reloadNoteDetail(noteId)
     }
 
-    private fun reloadEdit(noteId: Long) {
+    private fun reloadNoteDetail(noteId: Long) {
         scope.launch {
             val ui = runCatching {
                 withContext(Dispatchers.IO) {
                     val note = store.noteById(noteId)
-                    EditNoteUi(
+                    val options = store.packageOfNote(noteId)
+                        ?.let { store.packageConfig(it).renderOptions() }
+                        ?: RenderOptions()
+                    NoteDetailUi(
                         noteId = noteId,
                         loading = false,
                         note = note,
                         cards = store.cardsOfNote(noteId),
+                        options = options,
                         error = if (note == null) "这条笔记已经不存在了" else null,
                     )
                 }
-            }.getOrElse { EditNoteUi(noteId = noteId, loading = false, error = it.message ?: "读取失败") }
-            if (editNote?.noteId == noteId) editNote = ui
-        }
-    }
-
-    fun saveNote(noteId: Long, content: NoteContent, tags: List<String>) {
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) { store.updateNoteContent(noteId, content, tags.joinToString(" ")) }
-            }.onSuccess {
-                back()
-            }.onFailure { notice = "保存失败：${it.message}" }
-        }
-    }
-
-    fun deleteNote(noteId: Long) {
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) { store.deleteNote(noteId) }
-            }.onSuccess {
-                back()
-            }.onFailure { notice = "删除失败：${it.message}" }
-        }
-    }
-
-    fun resetCardProgress(cardId: Long, noteId: Long) {
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) { store.resetCard(cardId, System.currentTimeMillis()) }
-            }.onSuccess { reloadEdit(noteId) }
-                .onFailure { notice = "重置失败：${it.message}" }
+            }.getOrElse { NoteDetailUi(noteId = noteId, loading = false, error = it.message ?: "读取失败") }
+            if (noteDetail?.noteId == noteId) noteDetail = ui
         }
     }
 

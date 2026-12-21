@@ -101,7 +101,7 @@ private fun ColumnScope.SearchResults(controller: FicheController, ui: BrowseUi,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(ui.searchResults, key = { it.id }) { note ->
-                NoteRowCard(note) { controller.openNote(note.id) }
+                NoteRowCard(note) { controller.openNoteDetail(note.id) }
             }
         }
     }
@@ -178,7 +178,7 @@ private fun ColumnScope.DeckBrowser(
                         } else {
                             items(notes, key = { "note-${deck.id}-${it.id}" }) { note ->
                                 NoteRowCard(note, modifier = Modifier.padding(start = 12.dp)) {
-                                    controller.openNote(note.id)
+                                    controller.openNoteDetail(note.id)
                                 }
                             }
                         }
