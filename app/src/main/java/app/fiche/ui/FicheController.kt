@@ -24,6 +24,8 @@ import app.fiche.data.PackageConfig
 import app.fiche.data.PackageImporter
 import app.fiche.data.StudyCard
 import app.fiche.data.StudyOrder
+import app.fiche.data.StudyStats
+import app.fiche.data.StudyStatsCalculator
 import app.fiche.data.groupByPackage
 import app.fiche.render.CardDirection
 import app.fiche.render.FieldMapping
@@ -39,6 +41,7 @@ import app.fiche.update.ReleaseInfo
 import app.fiche.update.Updater
 import java.io.BufferedOutputStream
 import java.io.File
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -58,6 +61,7 @@ enum class ThemeMode(val label: String) {
 /** Root destinations of the bottom navigation bar. */
 enum class AppTab(val label: String) {
     DECKS("卡组"),
+    STATS("统计"),
     SETTINGS("设置"),
 }
 
@@ -67,10 +71,18 @@ sealed interface Screen {
     data object Import : Screen
     data object Browse : Screen
     data class NoteDetail(val noteId: Long) : Screen
+    data object Stats : Screen
     data object Settings : Screen
     data class PackageSettings(val packageName: String) : Screen
     data object Updates : Screen
 }
+
+/** Statistics tab state: aggregated review history and the upcoming-review forecast. */
+data class StatsUi(
+    val loading: Boolean = true,
+    val stats: StudyStats? = null,
+    val error: String? = null,
+)
 
 data class HomeUi(
     val loading: Boolean = true,
@@ -201,6 +213,8 @@ class FicheController(private val appContext: Context) {
         private set
     var packageSettings by mutableStateOf<PackageSettingsUi?>(null)
         private set
+    var stats by mutableStateOf(StatsUi())
+        private set
     var expandedHomePackages by mutableStateOf<Set<String>>(emptySet())
         private set
     var expandedHomeVolumes by mutableStateOf<Set<String>>(emptySet())
@@ -225,8 +239,14 @@ class FicheController(private val appContext: Context) {
     var notice by mutableStateOf<String?>(null)
         private set
 
-    val currentTab: AppTab get() = if (screen == Screen.Settings) AppTab.SETTINGS else AppTab.DECKS
-    val isRootTab: Boolean get() = screen == Screen.Home || screen == Screen.Settings
+    val currentTab: AppTab
+        get() = when (screen) {
+            Screen.Home -> AppTab.DECKS
+            Screen.Stats -> AppTab.STATS
+            Screen.Settings -> AppTab.SETTINGS
+            else -> AppTab.DECKS
+        }
+    val isRootTab: Boolean get() = screen == Screen.Home || screen == Screen.Stats || screen == Screen.Settings
 
     init {
         scope.launch {
@@ -289,6 +309,7 @@ class FicheController(private val appContext: Context) {
         screen = previous
         when (previous) {
             Screen.Home, Screen.Settings -> refreshHome()
+            Screen.Stats -> refreshStats()
             Screen.Browse -> reloadBrowse()
             is Screen.NoteDetail -> reloadNoteDetail(previous.noteId)
             is Screen.PackageSettings -> reloadPackageSettings(previous.packageName)
@@ -302,19 +323,43 @@ class FicheController(private val appContext: Context) {
         refreshHome()
     }
 
-    /** Switches between the two root tabs; pushed screens (study, browse…) are dropped. */
+    /** Switches between the root tabs; pushed screens (study, browse…) are dropped. */
     fun selectTab(tab: AppTab) {
         val root = when (tab) {
             AppTab.DECKS -> Screen.Home
+            AppTab.STATS -> Screen.Stats
             AppTab.SETTINGS -> Screen.Settings
         }
-        if (screen == root) {
-            refreshHome()
-            return
+        val onRoot = screen == root
+        if (!onRoot) {
+            backStack.clear()
+            screen = root
         }
-        backStack.clear()
-        screen = root
-        refreshHome()
+        if (tab == AppTab.STATS) refreshStats() else refreshHome()
+    }
+
+    // ------------------------------------------------------------------ statistics
+
+    /** Re-aggregates the whole review history (runs on IO; the calculator itself is pure). */
+    fun refreshStats() {
+        if (stats.stats == null) stats = stats.copy(loading = true, error = null)
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    StudyStatsCalculator.compute(
+                        events = store.reviewEvents(),
+                        reviewedCardDues = store.reviewedCardDues(),
+                        newAvailable = store.newCardCount(),
+                        now = System.currentTimeMillis(),
+                        zone = ZoneId.systemDefault(),
+                    )
+                }
+            }
+            stats = result.fold(
+                onSuccess = { StatsUi(loading = false, stats = it) },
+                onFailure = { StatsUi(loading = false, error = it.message ?: "读取统计失败") },
+            )
+        }
     }
 
     // ------------------------------------------------------------------ home
@@ -1029,6 +1074,7 @@ class FicheController(private val appContext: Context) {
                     mediaDir.listFiles()?.forEach { it.delete() }
                 }
             }.onSuccess {
+                stats = StatsUi()
                 refreshHome()
             }.onFailure { notice = "清空失败：${it.message}" }
         }

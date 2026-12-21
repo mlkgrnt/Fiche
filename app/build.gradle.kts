@@ -23,8 +23,8 @@ android {
         applicationId = "app.fiche"
         minSdk = 33
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.9.0"
+        versionCode = 8
+        versionName = "0.10.0"
     }
 
     signingConfigs {

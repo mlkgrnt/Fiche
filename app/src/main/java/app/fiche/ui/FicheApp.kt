@@ -83,6 +83,7 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
                                 BackHandler { controller.back() }
                                 NoteDetailScreen(controller)
                             }
+                            Screen.Stats -> StatsScreen(controller)
                             Screen.Settings -> SettingsScreen(controller)
                             is Screen.PackageSettings -> {
                                 BackHandler { controller.back() }
@@ -141,6 +142,7 @@ private fun FicheNavBar(current: AppTab, onSelect: (AppTab) -> Unit) {
                     Text(
                         text = when (tab) {
                             AppTab.DECKS -> "▤"
+                            AppTab.STATS -> "▦"
                             AppTab.SETTINGS -> "⚙"
                         },
                         style = MaterialTheme.typography.titleMedium,

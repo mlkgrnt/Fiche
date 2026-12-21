@@ -22,6 +22,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -36,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -55,6 +57,7 @@ import kotlin.math.roundToLong
 fun SettingsScreen(controller: FicheController) {
     val colors = MaterialTheme.colorScheme
     val home = controller.home
+    val uriHandler = LocalUriHandler.current
     var confirmWipe by remember { mutableStateOf(false) }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) controller.exportBackup(uri)
@@ -254,25 +257,6 @@ fun SettingsScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("危险操作") }
-            item {
-                Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("清空本机数据", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "删除全部牌组、笔记、卡片、复习记录与媒体文件，主题、字体、评分间隔和包设置会保留。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { confirmWipe = true }) {
-                            Text("清空全部数据", color = colors.error)
-                        }
-                    }
-                }
-            }
-
             item { SectionLabel("关于与更新") }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
@@ -304,24 +288,53 @@ fun SettingsScreen(controller: FicheController) {
                             color = colors.primary,
                         )
                         Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             Button(
                                 onClick = { controller.openUpdates() },
                                 shape = RoundedCornerShape(14.dp),
                             ) { Text("下载与更新") }
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = "检查更新 · 应用内下载 APK",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { uriHandler.openUri(Repo.URL) }
+                                        .onFailure { controller.postNotice("没有可以打开链接的浏览器") }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Text("给Fiche点Star") }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "GPL-3.0 · 仅检查更新和下载安装包时访问 GitHub",
+                            text = "点点Star谢谢喵 · 检查更新与下载 APK 都在这里",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "GPL-3.0 · 仅检查更新、下载安装包或点击 Star 时访问 GitHub",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.outline,
                         )
+                    }
+                }
+            }
+
+            item { SectionLabel("危险操作") }
+            item {
+                Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("清空本机数据", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "删除全部牌组、笔记、卡片、复习记录与媒体文件，主题、字体、评分间隔和包设置会保留。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { confirmWipe = true }) {
+                            Text("清空全部数据", color = colors.error)
+                        }
                     }
                 }
             }

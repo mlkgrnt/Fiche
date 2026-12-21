@@ -228,6 +228,32 @@ class FicheStore(private val helper: FicheDb) {
             if (c.moveToFirst()) c.getInt(0) else 0
         }
 
+    // ------------------------------------------------------------------ statistics (统计 tab)
+
+    /** Every review log row, oldest first; [StudyStatsCalculator] aggregates them per local day. */
+    fun reviewEvents(): List<ReviewEvent> {
+        val out = ArrayList<ReviewEvent>()
+        db.rawQuery("SELECT card_id, reviewed_at FROM revlogs ORDER BY reviewed_at, id", null).use { c ->
+            while (c.moveToNext()) out.add(ReviewEvent(c.getLong(0), c.getLong(1)))
+        }
+        return out
+    }
+
+    /** Due timestamps of every learned (reviewed at least once), non-suspended card. */
+    fun reviewedCardDues(): List<Long> {
+        val out = ArrayList<Long>()
+        db.rawQuery("SELECT due FROM cards WHERE suspended = 0 AND last_review IS NOT NULL", null).use { c ->
+            while (c.moveToNext()) out.add(c.getLong(0))
+        }
+        return out
+    }
+
+    /** Non-suspended cards that have never been reviewed yet. */
+    fun newCardCount(): Int =
+        db.rawQuery("SELECT COUNT(*) FROM cards WHERE suspended = 0 AND last_review IS NULL", null).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+
     // ------------------------------------------------------------------ import (called inside a transaction)
 
     fun beginImport(): SQLiteDatabase {
