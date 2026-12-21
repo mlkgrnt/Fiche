@@ -41,6 +41,25 @@ class ImportSession internal constructor(
     private val workDir: File = File(workRoot, "import-${System.nanoTime()}").apply { mkdirs() }
     private val pkg: ApkgPackage = ApkgParser(AndroidSqlDriver()).parse(apkgFile, workDir)
 
+    /** Top-level package names that hold notes of each note type (derived from decks/cards). */
+    private fun packagesByType(): Map<Long, Set<String>> {
+        val deckNames = pkg.decks.associate { it.id to it.name }
+        val typeByNote = pkg.notes.associate { it.id to it.noteTypeId }
+        val out = HashMap<Long, MutableSet<String>>()
+        for (card in pkg.cards) {
+            val typeId = typeByNote[card.noteId] ?: continue
+            val deckName = deckNames[card.deckId] ?: continue
+            out.getOrPut(typeId) { HashSet() }.add(deckName.substringBefore("::"))
+        }
+        return out
+    }
+
+    /** A previously saved mapping for the same note type (same raw fields), if this package has one. */
+    private fun existingMapping(pkgName: String?, typeName: String, fields: List<String>): FieldMapping? {
+        if (pkgName == null) return null
+        return store.noteType(pkgName, typeName)?.takeIf { it.fields == fields }?.mapping
+    }
+
     /** Parsed summary + guessed mappings; nothing has been written to the database yet. */
     fun preview(): ImportPreview {
         val samplesByType = HashMap<Long, List<String>>()
@@ -49,16 +68,23 @@ class ImportSession internal constructor(
             countsByType[note.noteTypeId] = (countsByType[note.noteTypeId] ?: 0) + 1
             if (note.noteTypeId !in samplesByType) samplesByType[note.noteTypeId] = note.fields
         }
+        val packages = packagesByType()
         val types = pkg.noteTypes.map { nt ->
             val isCloze = nt.kind == NoteTypeKind.CLOZE
+            // Re-importing the same .apkg keeps the user's tuned mapping (custom names, deleted
+            // fields, layout) as long as the raw field list is unchanged.
+            val saved = packages[nt.id].orEmpty()
+                .sorted()
+                .firstNotNullOfOrNull { existingMapping(it, nt.name, nt.fields) }
             NoteTypePreview(
                 id = nt.id,
                 name = nt.name,
                 isCloze = isCloze,
                 fields = nt.fields,
-                mapping = FieldMapping.guess(nt.name, isCloze, nt.fields),
+                mapping = saved ?: FieldMapping.guess(nt.name, isCloze, nt.fields),
                 noteCount = countsByType[nt.id] ?: 0,
                 sampleFields = samplesByType[nt.id] ?: emptyList(),
+                reusedMapping = saved != null,
             )
         }
         return ImportPreview(
@@ -84,12 +110,26 @@ class ImportSession internal constructor(
         val deckIdByPkgId = HashMap<Long, Long>()
         val deckNameByPkgId = pkg.decks.associate { it.id to it.name }
         val packagesByType = HashMap<Long, MutableSet<String>>()
+        val packagesHint = packagesByType()
+        val mappingByType = HashMap<Long, FieldMapping>()
         val seenTypes = HashSet<Long>()
         val decksTouched = HashSet<Long>()
         var notesAdded = 0
         var notesUpdated = 0
         var cardsAdded = 0
         var cardsSkipped = 0
+
+        fun mappingFor(typeId: Long): FieldMapping? {
+            mappingByType[typeId]?.let { return it }
+            val noteType = pkg.noteTypes.firstOrNull { it.id == typeId } ?: return null
+            val isCloze = noteType.kind == NoteTypeKind.CLOZE
+            val resolved = mappings[typeId]
+                ?: packagesHint[typeId].orEmpty().sorted()
+                    .firstNotNullOfOrNull { existingMapping(it, noteType.name, noteType.fields) }
+                ?: FieldMapping.guess(noteType.name, isCloze, noteType.fields)
+            mappingByType[typeId] = resolved
+            return resolved
+        }
 
         store.beginImport()
         var committed = false
@@ -103,9 +143,7 @@ class ImportSession internal constructor(
                 val cards = cardsByNote[note.id].orEmpty()
                 if (cards.isEmpty()) continue
                 val noteType = pkg.noteTypes.firstOrNull { it.id == note.noteTypeId } ?: continue
-                val isCloze = noteType.kind == NoteTypeKind.CLOZE
-                val mapping = mappings[noteType.id]
-                    ?: FieldMapping.guess(noteType.name, isCloze, noteType.fields)
+                val mapping = mappingFor(noteType.id) ?: continue
                 val content = mapping.toContent(note.fields)
                 val tags = note.tags.joinToString(" ")
                 seenTypes.add(noteType.id)
@@ -148,8 +186,7 @@ class ImportSession internal constructor(
             for (noteType in pkg.noteTypes) {
                 if (noteType.id !in seenTypes) continue
                 val isCloze = noteType.kind == NoteTypeKind.CLOZE
-                val mapping = mappings[noteType.id]
-                    ?: FieldMapping.guess(noteType.name, isCloze, noteType.fields)
+                val mapping = mappingFor(noteType.id) ?: FieldMapping.guess(noteType.name, isCloze, noteType.fields)
                 val packages = packagesByType[noteType.id].orEmpty().ifEmpty { setOf("Default") }
                 for (packageName in packages) {
                     store.upsertNoteType(packageName, noteType.name, isCloze, noteType.fields, mapping)

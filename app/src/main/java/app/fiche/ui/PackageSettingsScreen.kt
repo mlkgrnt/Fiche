@@ -1,6 +1,9 @@
 package app.fiche.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,14 +36,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.fiche.data.NoteTypeRecord
-import app.fiche.data.PackageConfig
 import app.fiche.data.StudyOrder
 import app.fiche.render.CardDirection
+import app.fiche.render.CardLayout
 import app.fiche.render.FieldRole
+import app.fiche.render.FieldTarget
+
+private data class FieldEditRequest(val noteTypeId: Long, val fieldIndex: Int)
+
+private data class FieldChipData(val key: String, val label: String, val fieldIndex: Int)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -49,8 +58,12 @@ fun PackageSettingsScreen(controller: FicheController) {
     val colors = MaterialTheme.colorScheme
     val cfg = ui.config
     val displayName = controller.packageAliases[ui.packageName] ?: ui.packageName
-    var editingTypeId by remember { mutableStateOf<Long?>(null) }
     var renaming by remember { mutableStateOf(false) }
+    var selectedTypeId by remember { mutableStateOf<Long?>(null) }
+    var editingField by remember { mutableStateOf<FieldEditRequest?>(null) }
+    var addingCustom by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val selectedType = ui.noteTypes.firstOrNull { it.id == selectedTypeId } ?: ui.noteTypes.firstOrNull()
 
     Column(
         Modifier
@@ -182,7 +195,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     Text("自定义显示字段", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                                     Text(
                                         text = if (cfg.customFields) "已启用：下面分别勾选卡面与答案要显示的字段。"
-                                        else "关闭时按版式与学习方向自动决定。",
+                                        else "关闭时按版式与学习方向自动决定；点下面任意字段会自动开启自定义显示。",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -193,49 +206,157 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     onCheckedChange = { controller.setCustomFields(it) },
                                 )
                             }
-                            if (cfg.customFields) {
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = "启用自定义字段后，「学习方向」不再影响排版；填空题的挖空文本始终显示在卡面。下面列出应用内置分类和这个卡包里定义的自定义字段，点按开关。",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.outline,
-                                )
-                                val customOptions = ui.noteTypes
-                                    .flatMap { it.mapping.customFields }
-                                    .distinctBy { it.id }
-                                    .map { CategoryOption(it.id, it.label.trim().ifEmpty { "自定义字段" }, custom = true) }
-                                val disabledRoles = ui.noteTypes.flatMapTo(HashSet()) { it.mapping.disabledRoles }
-                                val options = FieldRole.entries
-                                    .filter { it !in disabledRoles }
-                                    .map { CategoryOption(it.name, it.label, custom = false) } + customOptions
-                                CategoryPicker("卡面显示", cfg.frontKeys, options) { controller.toggleFrontKey(it) }
-                                CategoryPicker("答案显示", cfg.backKeys, options) { controller.toggleBackKey(it) }
-                            }
-                        }
-                    }
-                }
-
-                item { SectionLabel("字段映射") }
-                item {
-                    Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(
-                                text = "把 .apkg 笔记类型里的原始字段对应到 Fiche 的分类和版式。点开可以调整每个字段的分类、启用或禁用内置分类，或把「附加」拆成多个自定义字段；应用后按原始字段重写这个卡包里这类笔记的正文，卡片与复习进度不变。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            if (ui.noteTypes.isEmpty()) {
+                            if (ui.noteTypes.isEmpty() || selectedType == null) {
+                                Spacer(Modifier.height(8.dp))
                                 Text(
                                     text = "这个卡包还没有保存字段映射。用当前版本重新导入同一个 .apkg 后，就能在这里调整（已有的学习进度会保留）。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.outline,
                                 )
                             } else {
-                                for ((index, record) in ui.noteTypes.withIndex()) {
-                                    if (index > 0) Spacer(Modifier.height(8.dp))
-                                    NoteTypeMappingRow(record) { editingTypeId = record.id }
+                                if (ui.noteTypes.size > 1) {
+                                    Spacer(Modifier.height(10.dp))
+                                    Text("笔记类型", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                                    Spacer(Modifier.height(4.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                                    ) {
+                                        for (record in ui.noteTypes) {
+                                            FilterChip(
+                                                selected = record.id == selectedType.id,
+                                                onClick = { selectedTypeId = record.id },
+                                                label = { Text(record.name) },
+                                            )
+                                        }
+                                    }
                                 }
+
+                                val mapping = selectedType.mapping
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "版式 · ${if (ui.noteTypes.size > 1) selectedType.name else "${selectedType.fields.size} 个字段"}" +
+                                        " · ${selectedType.noteCount} 条笔记",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                                ) {
+                                    for (layout in CardLayout.entries) {
+                                        FilterChip(
+                                            selected = mapping.layout == layout,
+                                            onClick = {
+                                                if (mapping.layout != layout) {
+                                                    controller.applyNoteTypeMapping(selectedType.id, mapping.withLayout(layout))
+                                                }
+                                            },
+                                            label = { Text(layout.label) },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = mapping.layout.hint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+
+                                val builtIns = FieldRole.entries.mapNotNull { role ->
+                                    val index = mapping.indexOfRole(role) ?: return@mapNotNull null
+                                    FieldChipData(key = role.name, label = role.label, fieldIndex = index)
+                                }
+                                val customs = mapping.fields.indices.mapNotNull { index ->
+                                    val custom = mapping.customAt(index) ?: return@mapNotNull null
+                                    FieldChipData(
+                                        key = custom.id,
+                                        label = custom.label.trim().ifBlank { mapping.rawName(index) },
+                                        fieldIndex = index,
+                                    )
+                                }
+                                val unused = mapping.fields.indices.filter { mapping.targetAt(it) == FieldTarget.Unused }
+                                val allCustomIds = ui.noteTypes.flatMap { t -> t.mapping.customFields.map { it.id } }
+                                val effectiveFront = cfg.frontKeys
+                                val effectiveBack = if (cfg.customFields) cfg.backKeys else cfg.backKeys + allCustomIds
+
+                                FaceCategoryGroup(
+                                    title = "卡面显示",
+                                    builtIns = builtIns,
+                                    customs = customs,
+                                    selected = effectiveFront,
+                                    onToggle = { key -> controller.toggleFrontKey(key) },
+                                    onLongPress = { index -> editingField = FieldEditRequest(selectedType.id, index) },
+                                )
+                                FaceCategoryGroup(
+                                    title = "答案显示",
+                                    builtIns = builtIns,
+                                    customs = customs,
+                                    selected = effectiveBack,
+                                    onToggle = { key -> controller.toggleBackKey(key) },
+                                    onLongPress = { index -> editingField = FieldEditRequest(selectedType.id, index) },
+                                )
+
+                                Spacer(Modifier.height(12.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        onClick = { addingCustom = true },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                                    ) { Text("＋ 新增自定义字段") }
+                                }
+
+                                if (unused.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("已删除的字段", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    Spacer(Modifier.height(4.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        for (index in unused) {
+                                            FieldChip(
+                                                label = "＋ ${mapping.rawName(index)}",
+                                                selected = false,
+                                                onClick = { editingField = FieldEditRequest(selectedType.id, index) },
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = "点按已删除的字段可重新映射为内置字段或自定义字段。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.outline,
+                                    )
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "点按字段：切换它是否显示在对应面；长按字段：编辑这个字段的映射（改为其他内置字段 / 自定义名称）或删除映射。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item { SectionLabel("危险操作") }
+                item {
+                    Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("删除卡包", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "从本机删除「$displayName」下的所有卡册、牌组、笔记、卡片、复习记录，以及这个卡包的重命名、字段映射与显示设置。其他卡包与全局设置不受影响；媒体文件不会自动清理。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            TextButton(onClick = { confirmDelete = true }) {
+                                Text("删除这个卡包", color = colors.error)
                             }
                         }
                     }
@@ -244,24 +365,28 @@ fun PackageSettingsScreen(controller: FicheController) {
         }
     }
 
-    val editing = editingTypeId
-    val noteType = ui.noteTypes.firstOrNull { it.id == editing }
-    if (!ui.loading && noteType != null) {
-        var draft by remember(noteType.id, noteType.mapping) { mutableStateOf(noteType.mapping) }
-        MappingEditorDialog(
-            title = noteType.name,
-            subtitle = "${noteType.fields.size} 个字段 · ${noteType.noteCount} 条笔记",
-            fields = noteType.fields,
-            mapping = draft,
-            onChange = { draft = it },
-            onDismiss = { editingTypeId = null },
-            onConfirm = {
-                controller.applyNoteTypeMapping(noteType.id, draft)
-                editingTypeId = null
+    val editing = editingField
+    val editingType = editing?.let { request -> ui.noteTypes.firstOrNull { it.id == request.noteTypeId } }
+    if (!ui.loading && editing != null && editingType != null) {
+        FieldEditDialog(
+            noteType = editingType,
+            fieldIndex = editing.fieldIndex,
+            onDismiss = { editingField = null },
+            onApply = { next ->
+                editingField = null
+                controller.applyNoteTypeMapping(editingType.id, next)
             },
-            confirmLabel = "应用映射",
-            dismissLabel = "取消",
-            footerHint = DEFAULT_MAPPING_HINT,
+        )
+    }
+
+    if (addingCustom && selectedType != null) {
+        AddCustomFieldDialog(
+            noteType = selectedType,
+            onDismiss = { addingCustom = false },
+            onApply = { next ->
+                addingCustom = false
+                controller.applyNoteTypeMapping(selectedType.id, next)
+            },
         )
     }
 
@@ -311,69 +436,130 @@ fun PackageSettingsScreen(controller: FicheController) {
             },
         )
     }
-}
 
-private data class CategoryOption(val key: String, val label: String, val custom: Boolean)
+    if (confirmDelete) {
+        val packageDecks = controller.home.decks.filter { it.packageName == ui.packageName }
+        val deckCount = packageDecks.size
+        val cardCount = packageDecks.sumOf { it.total }
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除卡包？", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Text(
+                    text = "「$displayName」下的 $deckCount 个牌组、$cardCount 张卡片及其复习进度都会被永久删除，无法恢复；这个卡包的重命名、字段映射与显示设置也会一并清除。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        controller.deletePackage(ui.packageName)
+                    },
+                ) { Text("删除", color = colors.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            },
+        )
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryPicker(label: String, selected: Set<String>, options: List<CategoryOption>, onToggle: (String) -> Unit) {
+private fun FaceCategoryGroup(
+    title: String,
+    builtIns: List<FieldChipData>,
+    customs: List<FieldChipData>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+    onLongPress: (Int) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Spacer(Modifier.height(12.dp))
-    Text(label, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+    Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
+    Spacer(Modifier.height(6.dp))
+    Text("内置字段", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
     Spacer(Modifier.height(4.dp))
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(0.dp),
-    ) {
-        for (option in options) {
-            FilterChip(
-                selected = option.key in selected,
-                onClick = { onToggle(option.key) },
-                label = { Text(if (option.custom) "◆ ${option.label}" else option.label) },
-            )
+    if (builtIns.isEmpty()) {
+        Text(
+            text = "（这个笔记类型没有匹配到内置字段）",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.outline,
+        )
+    } else {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (item in builtIns) {
+                FieldChip(
+                    label = item.label,
+                    selected = item.key in selected,
+                    onClick = { onToggle(item.key) },
+                    onLongClick = { onLongPress(item.fieldIndex) },
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text("自定义字段", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    Spacer(Modifier.height(4.dp))
+    if (customs.isEmpty()) {
+        Text(
+            text = "（还没有自定义字段）",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.outline,
+        )
+    } else {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            for (item in customs) {
+                FieldChip(
+                    label = item.label,
+                    selected = item.key in selected,
+                    onClick = { onToggle(item.key) },
+                    onLongClick = { onLongPress(item.fieldIndex) },
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteTypeMappingRow(record: NoteTypeRecord, onClick: () -> Unit) {
+private fun FieldChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
     Surface(
-        onClick = onClick,
-        color = colors.surfaceVariant,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        color = if (selected) colors.primaryContainer else Color.Transparent,
+        contentColor = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            if (selected) colors.primary.copy(alpha = 0.45f) else colors.outline.copy(alpha = 0.55f),
+        ),
+        modifier = Modifier
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onClickLabel = if (selected) "从这一面隐藏" else "在这一面显示",
+                onLongClickLabel = if (onLongClick != null) "编辑或删除字段映射" else null,
+            ),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(record.name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
-                    Text(
-                        text = "${record.fields.size} 个字段 · ${record.noteCount} 条笔记" +
-                            (if (record.isCloze) " · 填空" else "") +
-                            (if (record.mapping.customFields.isNotEmpty()) " · ${record.mapping.customFields.size} 个自定义字段" else ""),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-                Text(
-                    text = "${record.mapping.layout.label} · 修改",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.primary,
-                )
-            }
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = record.mapping.fields.indices.joinToString("   ") { i ->
-                    "${record.mapping.fields[i]}→${record.mapping.displayLabel(i)}"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 

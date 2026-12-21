@@ -137,13 +137,13 @@ data class PackageConfig(
                 keys(
                     FieldRole.DEFINITION, FieldRole.TRANSLATION, FieldRole.EXAMPLE, FieldRole.COLLOCATION,
                     FieldRole.SYNONYM, FieldRole.ANTONYM, FieldRole.FORM, FieldRole.ETYMOLOGY,
-                    FieldRole.NOTE, FieldRole.EXTRA, FieldRole.IMAGE,
+                    FieldRole.NOTE, FieldRole.IMAGE,
                 )
             } else {
                 keys(
                     FieldRole.WORD, FieldRole.PRONUNCIATION, FieldRole.PART_OF_SPEECH, FieldRole.EXAMPLE,
                     FieldRole.COLLOCATION, FieldRole.SYNONYM, FieldRole.ANTONYM, FieldRole.FORM,
-                    FieldRole.ETYMOLOGY, FieldRole.NOTE, FieldRole.EXTRA, FieldRole.IMAGE,
+                    FieldRole.ETYMOLOGY, FieldRole.NOTE, FieldRole.IMAGE,
                 )
             }
     }
@@ -251,6 +251,8 @@ data class NoteTypePreview(
     val mapping: FieldMapping,
     val noteCount: Int,
     val sampleFields: List<String>,
+    /** True when the package already had a saved mapping for this note type and it is reused. */
+    val reusedMapping: Boolean = false,
 )
 
 /** Parse result of a package before anything is written to the database. */

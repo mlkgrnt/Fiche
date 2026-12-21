@@ -1,18 +1,18 @@
 package app.fiche.render
 
 /**
- * A field kept as a tagged extra. [role] is the built-in role it belongs to ([FieldRole.EXTRA]
- * for plain extras and custom fields); [key] is the category key used for filtering and
- * ordering: [FieldRole.name] for built-in roles or the [CustomField.id] of a user-defined field
- * ([key] != [role].name marks a custom category).
+ * A field kept as a tagged extra. [role] is the built-in role it belongs to, or null for a
+ * custom field (and for legacy extras imported before v0.8); [key] is the category key used for
+ * filtering and ordering: [FieldRole.name] for built-in roles or the [CustomField.id] of a
+ * user-defined field.
  */
 data class ExtraField(
     val label: String,
     val value: String,
-    val role: FieldRole = FieldRole.EXTRA,
-    val key: String = role.name,
+    val role: FieldRole? = null,
+    val key: String = role?.name ?: "",
 ) {
-    val isCustom: Boolean get() = key != role.name
+    val isCustom: Boolean get() = role == null
 }
 
 /** Structured card content after import-time field mapping. Raw values are Anki field HTML. */
@@ -244,7 +244,7 @@ object CardRenderer {
         FieldRole.WORD, FieldRole.PRONUNCIATION, FieldRole.PART_OF_SPEECH,
         FieldRole.DEFINITION, FieldRole.TRANSLATION, FieldRole.EXAMPLE,
         FieldRole.COLLOCATION, FieldRole.SYNONYM, FieldRole.ANTONYM, FieldRole.FORM,
-        FieldRole.ETYMOLOGY, FieldRole.NOTE, FieldRole.EXTRA,
+        FieldRole.ETYMOLOGY, FieldRole.NOTE,
     )
 
     private fun keys(vararg roles: FieldRole): Set<String> = roles.mapTo(LinkedHashSet()) { it.name }
@@ -253,7 +253,7 @@ object CardRenderer {
     private val MEANING_ONLY_KEYS = keys(FieldRole.DEFINITION, FieldRole.TRANSLATION)
     private val VOCAB_DETAIL_KEYS = keys(
         FieldRole.EXAMPLE, FieldRole.COLLOCATION, FieldRole.SYNONYM, FieldRole.ANTONYM,
-        FieldRole.FORM, FieldRole.ETYMOLOGY, FieldRole.NOTE, FieldRole.EXTRA, FieldRole.IMAGE,
+        FieldRole.FORM, FieldRole.ETYMOLOGY, FieldRole.NOTE, FieldRole.IMAGE,
     ) + ALL_CUSTOM
     private val MEANING_AND_EXAMPLE_KEYS = keys(FieldRole.DEFINITION, FieldRole.TRANSLATION) + VOCAB_DETAIL_KEYS
     private val REVEAL_WORD_KEYS = keys(
@@ -297,16 +297,17 @@ object CardRenderer {
         val customBlocks = HashMap<String, MutableList<Block>>()
         for (extra in note.extras) {
             if (extra.value.isBlank()) continue
-            if (extra.isCustom) {
+            val role = extra.role
+            if (role == null) {
                 if (customOrder.add(extra.key)) customBlocks[extra.key] = ArrayList()
                 customBlocks.getValue(extra.key) += Block.Section(extra.label, AnkiHtml.parse(extra.value))
             } else {
-                val blocks = if (extra.role == FieldRole.PART_OF_SPEECH) {
+                val blocks = if (role == FieldRole.PART_OF_SPEECH) {
                     listOf(Block.Meta(singleLine(extra.value)))
                 } else {
                     listOf(Block.Section(extra.label, AnkiHtml.parse(extra.value)))
                 }
-                add(extra.role, blocks)
+                add(role, blocks)
             }
         }
         imageBlock(note.image)?.let { add(FieldRole.IMAGE, listOf(it)) }

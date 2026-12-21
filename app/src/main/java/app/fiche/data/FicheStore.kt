@@ -8,6 +8,7 @@ import app.fiche.render.CustomField
 import app.fiche.render.ExtraField
 import app.fiche.render.FieldMapping
 import app.fiche.render.FieldRole
+import app.fiche.render.FieldTarget
 import app.fiche.render.NoteContent
 import app.fiche.srs.CardState
 import app.fiche.srs.ReviewLog
@@ -435,6 +436,47 @@ class FicheStore(private val helper: FicheDb) {
         }
     }
 
+    /**
+     * Deletes one top-level package: every deck named [packageName] or living under
+     * `[packageName]::…`, their cards, review logs, notes that become orphaned, the package's
+     * note types, its config / alias and its fold-state entries. Media files are left alone
+     * (they may be shared with other packages). Returns the number of decks removed.
+     */
+    fun deletePackage(packageName: String): Int {
+        val prefix = "$packageName::"
+        db.beginTransaction()
+        try {
+            val deckIds = ArrayList<Long>()
+            db.rawQuery(
+                "SELECT id FROM decks WHERE name = ? OR substr(name, 1, length(?)) = ?",
+                arrayOf(packageName, prefix, prefix),
+            ).use { c -> while (c.moveToNext()) deckIds.add(c.getLong(0)) }
+            for (deckId in deckIds) {
+                db.delete("revlogs", "card_id IN (SELECT id FROM cards WHERE deck_id = ?)", arrayOf(deckId.toString()))
+                db.delete("cards", "deck_id = ?", arrayOf(deckId.toString()))
+                db.delete("decks", "id = ?", arrayOf(deckId.toString()))
+            }
+            db.execSQL("DELETE FROM notes WHERE id NOT IN (SELECT DISTINCT note_id FROM cards)")
+            db.delete("note_types", "package = ?", arrayOf(packageName))
+            db.delete("meta", "key = ?", arrayOf("$PACKAGE_ALIAS_PREFIX$packageName"))
+            db.delete("meta", "key = ?", arrayOf(packageConfigKey(packageName)))
+            scrubFoldState(packageName)
+            db.setTransactionSuccessful()
+            return deckIds.size
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun scrubFoldState(packageName: String) {
+        val expanded = decodeStringArray(getSetting("home_expanded"))
+            .filterNot { it == packageName }
+        setSetting("home_expanded", encodeStringArray(expanded))
+        val volumes = decodeStringArray(getSetting("home_expanded_volumes"))
+            .filterNot { it.startsWith("$packageName::") }
+        setSetting("home_expanded_volumes", encodeStringArray(volumes))
+    }
+
     fun wipeAll() {
         db.beginTransaction()
         try {
@@ -514,7 +556,7 @@ class FicheStore(private val helper: FicheDb) {
             put("layout", mapping.layout.name)
             put("roles", rolesJson)
             put("custom_fields", encodeCustomFields(mapping.customFields))
-            put("disabled", encodeDisabled(mapping))
+            put("disabled", "{}")
         }
         return if (existing != null) {
             db.update("note_types", values, "id = ?", arrayOf(existing.toString()))
@@ -526,7 +568,7 @@ class FicheStore(private val helper: FicheDb) {
 
     fun noteTypes(packageName: String): List<NoteTypeRecord> {
         val sql = """
-            SELECT nt.id, nt.name, nt.is_cloze, nt.fields, nt.layout, nt.roles, nt.custom_fields, nt.disabled,
+            SELECT nt.id, nt.name, nt.is_cloze, nt.fields, nt.layout, nt.roles, nt.custom_fields,
                    (SELECT COUNT(DISTINCT c.note_id) FROM cards c
                       JOIN decks d ON d.id = c.deck_id
                       JOIN notes n ON n.id = c.note_id
@@ -543,7 +585,7 @@ class FicheStore(private val helper: FicheDb) {
                 val fields = decodeStringArray(c.getString(3))
                 val layout = runCatching { CardLayout.valueOf(c.getString(4)) }.getOrDefault(CardLayout.FIELDS)
                 val customFields = decodeCustomFields(c.getString(6))
-                val mapping = decodeMapping(fields, c.getString(5), customFields, c.getString(7), layout)
+                val mapping = decodeMapping(fields, c.getString(5), customFields, layout)
                 out.add(
                     NoteTypeRecord(
                         id = c.getLong(0),
@@ -552,13 +594,17 @@ class FicheStore(private val helper: FicheDb) {
                         isCloze = c.getInt(2) != 0,
                         fields = fields,
                         mapping = mapping,
-                        noteCount = c.getInt(8),
+                        noteCount = c.getInt(7),
                     )
                 )
             }
         }
         return out
     }
+
+    /** The stored note type with [name] in [packageName], or null when it was not imported yet. */
+    fun noteType(packageName: String, name: String): NoteTypeRecord? =
+        noteTypes(packageName).firstOrNull { it.name == name }
 
     /**
      * Saves a new mapping for the note type and re-derives the content of every note of that type
@@ -583,7 +629,7 @@ class FicheStore(private val helper: FicheDb) {
                     put("layout", mapping.layout.name)
                     put("roles", rolesJson)
                     put("custom_fields", encodeCustomFields(mapping.customFields))
-                    put("disabled", encodeDisabled(mapping))
+                    put("disabled", "{}")
                 },
                 "id = ?",
                 arrayOf(noteTypeId.toString()),
@@ -636,13 +682,7 @@ class FicheStore(private val helper: FicheDb) {
     // ------------------------------------------------------------------ helpers
 
     private fun putNoteContent(values: ContentValues, content: NoteContent) {
-        values.put("word", content.word)
-        values.put("definition", content.definition)
-        values.put("translation", content.translation)
-        values.put("example", content.example)
-        values.put("pronunciation", content.pronunciation)
-        values.put("image", content.image)
-        values.put("extras", encodeExtras(content.extras))
+        putNoteContentValues(values, content)
     }
 
     private fun queryNotes(sql: String, args: Array<String>): List<NoteRow> {
@@ -673,12 +713,23 @@ class FicheStore(private val helper: FicheDb) {
     }
 
     companion object {
+        fun putNoteContentValues(values: ContentValues, content: NoteContent) {
+            values.put("word", content.word)
+            values.put("definition", content.definition)
+            values.put("translation", content.translation)
+            values.put("example", content.example)
+            values.put("pronunciation", content.pronunciation)
+            values.put("image", content.image)
+            values.put("extras", encodeExtras(content.extras))
+        }
+
         fun encodeExtras(extras: List<ExtraField>): String {
             val arr = JSONArray()
             for (extra in extras) {
                 val o = JSONObject().put("label", extra.label).put("value", extra.value)
-                if (extra.role != FieldRole.EXTRA) o.put("role", extra.role.name)
-                if (extra.key != extra.role.name) o.put("key", extra.key)
+                extra.role?.let { o.put("role", it.name) }
+                val defaultKey = extra.role?.name ?: ""
+                if (extra.key.isNotEmpty() && extra.key != defaultKey) o.put("key", extra.key)
                 arr.put(o)
             }
             return arr.toString()
@@ -690,8 +741,8 @@ class FicheStore(private val helper: FicheDb) {
                 val arr = JSONArray(json)
                 (0 until arr.length()).map {
                     val o = arr.getJSONObject(it)
-                    val role = runCatching { FieldRole.valueOf(o.optString("role")) }.getOrDefault(FieldRole.EXTRA)
-                    val key = o.optString("key").ifEmpty { role.name }
+                    val role = FieldRole.entries.firstOrNull { r -> r.name == o.optString("role") }
+                    val key = o.optString("key").ifEmpty { role?.name ?: "EXTRA" }
                     ExtraField(o.optString("label"), o.optString("value"), role, key)
                 }
             } catch (t: Throwable) {
@@ -699,11 +750,19 @@ class FicheStore(private val helper: FicheDb) {
             }
         }
 
-        /** Role tokens parallel to the fields: a role name, or `custom:<id>` for custom fields. */
+        /**
+         * Tokens parallel to the fields: a built-in role name, `custom:<id>` for a custom field,
+         * or an empty string for an unused (deleted) raw field.
+         */
         fun encodeMappingRoles(mapping: FieldMapping): String = JSONArray().apply {
             for (i in mapping.fields.indices) {
-                val custom = mapping.customAt(i)
-                put(if (custom != null) "custom:${custom.id}" else mapping.roleAt(i).name)
+                put(
+                    when (val target = mapping.targetAt(i)) {
+                        is FieldTarget.BuiltIn -> target.role.name
+                        is FieldTarget.Custom -> "custom:${target.id}"
+                        FieldTarget.Unused -> ""
+                    }
+                )
             }
         }.toString()
 
@@ -725,67 +784,151 @@ class FicheStore(private val helper: FicheDb) {
             }
         }
 
-        fun encodeDisabled(mapping: FieldMapping): String = JSONObject().apply {
-            put("roles", JSONArray().apply { mapping.disabledRoles.forEach { put(it.name) } })
-            put("custom", JSONArray().apply { mapping.disabledCustomIds.forEach { put(it) } })
-        }.toString()
+        /** Rebuilds a [FieldMapping] from the columns stored in `note_types` (schema v5). */
+        fun decodeMapping(
+            fields: List<String>,
+            rolesRaw: String?,
+            customFields: List<CustomField>,
+            layout: CardLayout,
+        ): FieldMapping {
+            val tokens = runCatching { decodeStringArray(rolesRaw) }.getOrDefault(emptyList())
+            val knownCustom = customFields.mapTo(HashSet()) { it.id }
+            val targets = fields.indices.map { i ->
+                val token = tokens.getOrNull(i)?.trim().orEmpty()
+                val customId = token.takeIf { it.startsWith("custom:") }
+                    ?.removePrefix("custom:")?.takeIf { it in knownCustom }
+                when {
+                    customId != null -> FieldTarget.Custom(customId)
+                    else -> {
+                        val role = FieldRole.entries.firstOrNull { it.name == token }
+                        if (role != null) FieldTarget.BuiltIn(role) else FieldTarget.Unused
+                    }
+                }
+            }
+            return FieldMapping(fields, targets, layout, customFields).sanitized()
+        }
 
-        fun decodeDisabled(raw: String?): Pair<Set<FieldRole>, Set<String>> {
-            if (raw.isNullOrBlank()) return emptySet<FieldRole>() to emptySet()
+        // ------------------------------------------------------------------ schema v4 → v5 migration
+
+        /** Result of migrating one v4 note-type mapping row. */
+        data class MigratedMapping(
+            val mapping: FieldMapping,
+            /** Old category key ("EXTRA" or a v4 custom field id) → new custom field ids. */
+            val keyRemap: Map<String, List<String>>,
+        )
+
+        private fun decodeDisabledV4(raw: String?): Pair<Set<String>, Set<String>> {
+            if (raw.isNullOrBlank()) return emptySet<String>() to emptySet()
             return try {
                 val o = JSONObject(raw)
-                val roles = LinkedHashSet<FieldRole>()
+                val roles = LinkedHashSet<String>()
                 o.optJSONArray("roles")?.let { arr ->
                     for (i in 0 until arr.length()) {
-                        runCatching { FieldRole.valueOf(arr.getString(i)) }.getOrNull()?.let { roles.add(it) }
+                        val name = arr.optString(i).trim()
+                        if (name.isNotEmpty()) roles.add(name)
                     }
                 }
                 val custom = LinkedHashSet<String>()
                 o.optJSONArray("custom")?.let { arr ->
                     for (i in 0 until arr.length()) {
-                        val id = arr.optString(i)
+                        val id = arr.optString(i).trim()
                         if (id.isNotEmpty()) custom.add(id)
                     }
                 }
                 roles to custom
             } catch (t: Throwable) {
-                emptySet<FieldRole>() to emptySet()
+                emptySet<String>() to emptySet()
             }
         }
 
-        /** Rebuilds a [FieldMapping] from the columns stored in `note_types`. */
-        fun decodeMapping(
+        /**
+         * Converts a v4 mapping (built-in roles + generic EXTRA + freely mapped custom fields,
+         * possibly disabled) into the v5 one-to-one model: every matched built-in stays, every
+         * unmatched/EXTRA field and every v4 custom-mapped field becomes its own custom field,
+         * and disabled categories become unused fields. Duplicate built-in roles beyond the first
+         * occurrence become custom fields as well.
+         */
+        fun migrateV4Mapping(
             fields: List<String>,
             rolesRaw: String?,
-            customFields: List<CustomField>,
+            customFieldsRaw: String?,
             disabledRaw: String?,
             layout: CardLayout,
-        ): FieldMapping {
+        ): MigratedMapping {
             val tokens = runCatching { decodeStringArray(rolesRaw) }.getOrDefault(emptyList())
-            val knownCustom = customFields.mapTo(HashSet()) { it.id }
-            val roles = ArrayList<FieldRole>(fields.size)
-            val customIds = ArrayList<String?>(fields.size)
+            val oldCustoms = decodeCustomFields(customFieldsRaw).associateBy { it.id }
+            val (disabledRoles, disabledCustom) = decodeDisabledV4(disabledRaw)
+            val targets = ArrayList<FieldTarget>(fields.size)
+            val newCustoms = ArrayList<CustomField>()
+            val remap = LinkedHashMap<String, MutableList<String>>()
+            val usedRoles = HashSet<FieldRole>()
+
+            fun addCustom(id: String, label: String, oldKey: String) {
+                newCustoms += CustomField(id, label)
+                targets += FieldTarget.Custom(id)
+                remap.getOrPut(oldKey) { ArrayList() }.add(id)
+            }
+
             for (i in fields.indices) {
-                val token = tokens.getOrNull(i)
-                val customId = token?.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")?.takeIf { it in knownCustom }
-                if (customId != null) {
-                    roles.add(FieldRole.EXTRA)
-                    customIds.add(customId)
-                } else {
-                    roles.add(token?.let { runCatching { FieldRole.valueOf(it) }.getOrNull() } ?: FieldRole.EXTRA)
-                    customIds.add(null)
+                val rawName = fields.getOrElse(i) { "" }.trim().ifBlank { "字段 ${i + 1}" }
+                val token = tokens.getOrNull(i)?.trim().orEmpty()
+                val oldCustomId = token.takeIf { it.startsWith("custom:") }?.removePrefix("custom:")
+                when {
+                    oldCustomId != null -> {
+                        val old = oldCustoms[oldCustomId]
+                        if (old == null || oldCustomId in disabledCustom) {
+                            targets += FieldTarget.Unused
+                        } else {
+                            val label = old.label.trim().ifEmpty { rawName }
+                            addCustom(FieldMapping.freshCustomId(rawName, newCustoms), label, oldCustomId)
+                        }
+                    }
+                    token.isEmpty() || token == "EXTRA" -> {
+                        if ("EXTRA" in disabledRoles) {
+                            targets += FieldTarget.Unused
+                        } else {
+                            addCustom(FieldMapping.freshCustomId(rawName, newCustoms), rawName, "EXTRA")
+                        }
+                    }
+                    else -> {
+                        val role = FieldRole.entries.firstOrNull { it.name == token }
+                        when {
+                            role == null -> targets += FieldTarget.Unused
+                            role.name in disabledRoles -> targets += FieldTarget.Unused
+                            role in usedRoles -> addCustom(FieldMapping.freshCustomId(rawName, newCustoms), role.label, token)
+                            else -> {
+                                usedRoles += role
+                                targets += FieldTarget.BuiltIn(role)
+                            }
+                        }
+                    }
                 }
             }
-            val (disabledRoles, disabledCustom) = decodeDisabled(disabledRaw)
-            return FieldMapping(
-                fields = fields,
-                roles = roles,
-                layout = layout,
-                customFields = customFields,
-                customIds = customIds,
-                disabledRoles = disabledRoles,
-                disabledCustomIds = disabledCustom.filterTo(LinkedHashSet()) { it in knownCustom },
-            )
+            return MigratedMapping(FieldMapping(fields, targets, layout, newCustoms), remap)
+        }
+
+        /**
+         * Rewrites a v4 `package_config` JSON: old tokens (EXTRA / v4 custom ids) are replaced by
+         * the new custom field ids in [keyRemap], disabled or unknown old tokens are dropped.
+         */
+        fun migrateV4PackageConfig(raw: String, keyRemap: Map<String, List<String>>): String {
+            val o = runCatching { JSONObject(raw) }.getOrNull() ?: return raw
+            val roleNames = FieldRole.entries.mapTo(HashSet()) { it.name }
+            for (key in listOf("front", "back")) {
+                val arr = o.optJSONArray(key) ?: continue
+                val out = LinkedHashSet<String>()
+                for (i in 0 until arr.length()) {
+                    val token = arr.optString(i).trim()
+                    if (token.isEmpty()) continue
+                    when {
+                        token in roleNames -> out.add(token)
+                        token.startsWith("custom:") -> keyRemap[token.removePrefix("custom:")]?.let { out.addAll(it) }
+                        else -> keyRemap[token]?.let { out.addAll(it) }
+                    }
+                }
+                o.put(key, JSONArray().apply { out.forEach { put(it) } })
+            }
+            return o.toString()
         }
 
         fun encodeCustomIntervals(c: CustomIntervals): String = JSONObject().apply {

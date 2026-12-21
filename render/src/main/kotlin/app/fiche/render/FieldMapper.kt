@@ -3,12 +3,11 @@ package app.fiche.render
 /**
  * Semantic role of a note field in Fiche's structured card model.
  *
- * [FieldRole] entries are the built-in categories provided by the app. They are always available
- * (cannot be deleted) but a note type may disable any of them. The first six roles ([isFixed])
- * are stored in dedicated columns of [NoteContent]; every role after them is kept inside
- * [NoteContent.extras] tagged with that role. Users can additionally define any number of
- * [CustomField]s on a note type; raw fields mapped to a custom field are stored as extras with
- * that custom field's id as their category key.
+ * [FieldRole] entries are the built-in categories provided by the app. They cannot be deleted,
+ * but a note type maps each of them to at most one raw field (a one-to-one mapping with the raw
+ * fields). The first six roles ([isFixed]) are stored in dedicated columns of [NoteContent];
+ * every role after them is kept inside [NoteContent.extras] tagged with that role. Raw fields
+ * that do not match a built-in role become [CustomField]s of their own.
  */
 enum class FieldRole(val label: String, val aliases: List<String>, val hint: String = "") {
     WORD(
@@ -78,11 +77,6 @@ enum class FieldRole(val label: String, val aliases: List<String>, val hint: Str
         "备注",
         listOf("note", "notes", "memo", "remark", "remarks", "备注", "笔记", "说明"),
         "备注 / 记忆技巧 / 笔记",
-    ),
-    EXTRA(
-        "附加",
-        emptyList(),
-        "未归入其他分类的字段：保留原字段名成段显示，也可拆成自定义字段",
     );
 
     /** True for roles that live in a fixed [NoteContent] column instead of [NoteContent.extras]. */
@@ -92,11 +86,23 @@ enum class FieldRole(val label: String, val aliases: List<String>, val hint: Str
     val isStoredAsExtra: Boolean get() = !isFixed
 }
 
-/** A user-defined field category on a note type (created in package settings). */
+/** A user-named field category on a note type; one custom field corresponds to one raw field. */
 data class CustomField(
     val id: String,
     val label: String,
 )
+
+/** What one raw field of a note type is mapped to. Every raw field has exactly one target. */
+sealed interface FieldTarget {
+    /** A built-in category ([FieldRole]); each role is used by at most one raw field. */
+    data class BuiltIn(val role: FieldRole) : FieldTarget
+
+    /** A custom field category, identified by [CustomField.id]. */
+    data class Custom(val id: String) : FieldTarget
+
+    /** Deleted / ignored raw field: its value is not shown anywhere. */
+    data object Unused : FieldTarget
+}
 
 /** How a card face is laid out natively. */
 enum class CardLayout(val label: String, val hint: String) {
@@ -107,140 +113,137 @@ enum class CardLayout(val label: String, val hint: String) {
 }
 
 /**
- * Which category each note-type field maps to, plus the card layout and the note type's extra
- * field configuration.
+ * One-to-one mapping between a note type's raw fields and Fiche's categories.
  *
- * - [roles] is parallel to [fields] and holds the built-in role of each field. A field mapped to
- *   a custom field keeps [FieldRole.EXTRA] here as a placeholder and stores the custom field id
- *   in [customIds].
- * - [customFields] are the user-defined categories of this note type ("附加" split into several
- *   self-named fields). They can be renamed or deleted freely.
- * - [disabledRoles] / [disabledCustomIds] hide a category completely. Built-in roles cannot be
- *   deleted but can be disabled; disabled categories are skipped when building [NoteContent].
- * - Every fixed role ([FieldRole.isFixed]) should be used at most once, while any number of
- *   fields may map to extra-storage roles or custom fields.
+ * - [fields] are the original Anki field names, in order.
+ * - [targets] is parallel to [fields]: every raw field maps to a built-in role, a custom field,
+ *   or is [FieldTarget.Unused]. Built-in roles and custom fields are never shared between two
+ *   raw fields.
+ * - [customFields] holds the user-defined categories referenced by [targets]; unmatched raw
+ *   fields become custom fields named after the raw field at import time.
  */
 data class FieldMapping(
     val fields: List<String>,
-    val roles: List<FieldRole>,
+    val targets: List<FieldTarget>,
     val layout: CardLayout,
     val customFields: List<CustomField> = emptyList(),
-    val customIds: List<String?> = emptyList(),
-    val disabledRoles: Set<FieldRole> = emptySet(),
-    val disabledCustomIds: Set<String> = emptySet(),
 ) {
     init {
-        require(fields.size == roles.size) { "fields and roles must have the same size" }
+        require(fields.size == targets.size) { "fields and targets must have the same size" }
     }
 
-    fun fieldFor(role: FieldRole): String? {
-        val index = fields.indices.firstOrNull { !isCustom(it) && roles[it] == role }
-        return if (index != null) fields[index] else null
-    }
+    fun targetAt(index: Int): FieldTarget = targets.getOrElse(index) { FieldTarget.Unused }
 
-    /** Built-in role of field [index]; placeholder [FieldRole.EXTRA] when the field is custom-mapped. */
-    fun roleAt(index: Int): FieldRole = roles.getOrElse(index) { FieldRole.EXTRA }
+    /** Built-in role mapped to raw field [index], or null when it is custom / unused. */
+    fun roleAt(index: Int): FieldRole? = (targetAt(index) as? FieldTarget.BuiltIn)?.role
 
-    /** The custom field raw field [index] is mapped to, or null when it uses a built-in role. */
+    /** The custom field raw field [index] is mapped to, or null when it is not a custom field. */
     fun customAt(index: Int): CustomField? {
-        val id = customIds.getOrNull(index) ?: return null
+        val id = (targetAt(index) as? FieldTarget.Custom)?.id ?: return null
         return customFields.firstOrNull { it.id == id }
     }
 
-    fun isCustom(index: Int): Boolean = customAt(index) != null
+    fun isCustom(index: Int): Boolean = targetAt(index) is FieldTarget.Custom
 
-    /** Category key of field [index]: [FieldRole.name] for built-ins, custom field id otherwise. */
-    fun categoryKeyAt(index: Int): String = customAt(index)?.id ?: roleAt(index).name
+    /** Category key of raw field [index]: [FieldRole.name] or custom field id; null when unused. */
+    fun categoryKeyAt(index: Int): String? = when (val target = targetAt(index)) {
+        is FieldTarget.BuiltIn -> target.role.name
+        is FieldTarget.Custom -> target.id
+        FieldTarget.Unused -> null
+    }
 
-    /** Display label for field [index]: custom field name, role label, or the original field name. */
+    /** Raw field name for display, with a fallback for blank Anki field names. */
+    fun rawName(index: Int): String = fields.getOrElse(index) { "" }.trim().ifBlank { "字段 ${index + 1}" }
+
+    /** Display label of raw field [index]: custom field name, role label, or the raw field name. */
     fun displayLabel(index: Int): String {
-        customAt(index)?.let { return it.label.trim().ifEmpty { "自定义字段" } }
-        val role = roleAt(index)
-        return if (role == FieldRole.EXTRA) {
-            fields.getOrElse(index) { "" }.ifBlank { "字段 ${index + 1}" }
-        } else {
-            role.label
-        }
+        customAt(index)?.let { return it.label.trim().ifBlank { rawName(index) } }
+        roleAt(index)?.let { return it.label }
+        return rawName(index)
     }
 
-    /** Label used when role [role] is shown, honouring disabled state only at render time. */
-    fun isEnabledAt(index: Int): Boolean {
-        val custom = customAt(index)
-        return if (custom != null) custom.id !in disabledCustomIds else roleAt(index) !in disabledRoles
-    }
+    /** Index of the raw field mapped to built-in [role], or null when the role is unused. */
+    fun indexOfRole(role: FieldRole): Int? = targets.indexOf(FieldTarget.BuiltIn(role)).takeIf { it >= 0 }
 
-    /** Assigns built-in [role] to field [index]; if another field already had a fixed role, the two swap. */
-    fun withRole(index: Int, role: FieldRole): FieldMapping {
+    /** Raw field name mapped to built-in [role], if any. */
+    fun fieldFor(role: FieldRole): String? = indexOfRole(role)?.let { fields.getOrNull(it) }
+
+    /** Index of the raw field mapped to custom field [id], or null. */
+    fun indexOfCustom(id: String): Int? = targets.indexOf(FieldTarget.Custom(id)).takeIf { it >= 0 }
+
+    /**
+     * Maps raw field [index] to built-in [role]. If another field already holds that role the two
+     * fields swap when the current target is also a built-in role; otherwise the displaced field
+     * becomes unused. Custom fields left without a raw field are dropped.
+     */
+    fun withBuiltIn(index: Int, role: FieldRole): FieldMapping {
         if (index !in fields.indices) return this
-        if (!isCustom(index) && roles[index] == role) return this
-        val next = roles.toMutableList()
-        val previous = roleAt(index)
-        if (!role.isStoredAsExtra) {
-            val existing = fields.indices.firstOrNull { it != index && !isCustom(it) && roles[it] == role }
-            if (existing != null) next[existing] = previous
+        val current = targetAt(index)
+        val target = FieldTarget.BuiltIn(role)
+        if (current == target) return this
+        val next = targets.toMutableList()
+        val existing = next.indexOf(target)
+        if (existing >= 0 && existing != index) {
+            next[existing] = if (current is FieldTarget.BuiltIn) current else FieldTarget.Unused
         }
-        next[index] = role
-        return copy(roles = next, customIds = clearedCustomId(index))
+        next[index] = target
+        return copy(targets = next).sanitized()
     }
 
-    /** Maps field [index] to custom field [customId]; no effect when that custom field does not exist. */
-    fun withCustom(index: Int, customId: String): FieldMapping {
+    /**
+     * Maps raw field [index] to a custom field named [label]. An existing custom field on this
+     * raw field is renamed in place; a built-in mapped field is converted (freeing its role).
+     */
+    fun withCustom(index: Int, label: String): FieldMapping {
         if (index !in fields.indices) return this
-        if (customFields.none { it.id == customId }) return this
-        val nextRoles = roles.toMutableList().also { it[index] = FieldRole.EXTRA }
-        val nextCustom = normalizedCustomIds().toMutableList().also { it[index] = customId }
-        return copy(roles = nextRoles, customIds = nextCustom)
+        val name = label.trim().ifBlank { rawName(index) }
+        val current = customAt(index)
+        if (current != null) {
+            return copy(customFields = customFields.map { if (it.id == current.id) it.copy(label = name) else it })
+        }
+        val id = freshCustomId(rawName(index), customFields)
+        val next = targets.toMutableList().also { it[index] = FieldTarget.Custom(id) }
+        return copy(targets = next, customFields = customFields + CustomField(id, name)).sanitized()
     }
 
-    /** Adds a new custom field (with a fresh id unless given) and returns the updated mapping. */
-    fun withAddedCustomField(label: String, id: String = newCustomFieldId()): FieldMapping {
-        if (customFields.any { it.id == id }) return this
-        return copy(customFields = customFields + CustomField(id, label.trim()))
+    /** Removes the mapping of raw field [index]; its custom field (if any) is deleted too. */
+    fun withoutTarget(index: Int): FieldMapping {
+        if (index !in fields.indices) return this
+        val next = targets.toMutableList().also { it[index] = FieldTarget.Unused }
+        return copy(targets = next).sanitized()
     }
-
-    /** Renames custom field [id]; the new name may be blank while the user is still typing. */
-    fun withCustomFieldLabel(id: String, label: String): FieldMapping =
-        copy(customFields = customFields.map { if (it.id == id) it.copy(label = label.trim()) else it })
-
-    /** Deletes custom field [id]; fields mapped to it fall back to the generic EXTRA category. */
-    fun withoutCustomField(id: String): FieldMapping = copy(
-        customFields = customFields.filterNot { it.id == id },
-        customIds = normalizedCustomIds().map { if (it == id) null else it },
-        disabledCustomIds = disabledCustomIds - id,
-    )
-
-    /** Disables or re-enables a built-in role for this note type. */
-    fun withRoleDisabled(role: FieldRole, disabled: Boolean): FieldMapping =
-        copy(disabledRoles = if (disabled) disabledRoles + role else disabledRoles - role)
-
-    /** Disables or re-enables a custom field for this note type. */
-    fun withCustomDisabled(id: String, disabled: Boolean): FieldMapping =
-        copy(disabledCustomIds = if (disabled) disabledCustomIds + id else disabledCustomIds - id)
 
     fun withLayout(newLayout: CardLayout): FieldMapping = copy(layout = newLayout)
 
-    /** First unused custom field id (`cf1`, `cf2`, …). Never collides with built-in role names. */
-    fun newCustomFieldId(): String =
-        generateSequence(1) { it + 1 }.map { "cf$it" }.first { id -> customFields.none { it.id == id } }
+    /** Drops custom fields that are not attached to any raw field and repairs dangling targets. */
+    fun sanitized(): FieldMapping {
+        val known = customFields.mapTo(HashSet()) { it.id }
+        val next = targets.map { target ->
+            if (target is FieldTarget.Custom && target.id !in known) FieldTarget.Unused else target
+        }
+        val used = next.mapNotNullTo(HashSet()) { (it as? FieldTarget.Custom)?.id }
+        return copy(targets = next, customFields = customFields.filter { it.id in used })
+    }
 
     /** Converts this mapping into the renderer's structured content for one note's fields. */
     fun toContent(fieldValues: List<String>): NoteContent {
         fun value(role: FieldRole): String {
-            if (role in disabledRoles) return ""
-            val i = fields.indices.firstOrNull { !isCustom(it) && roleAt(it) == role } ?: return ""
+            val i = indexOfRole(role) ?: return ""
             return fieldValues.getOrElse(i) { "" }
         }
         val extras = ArrayList<ExtraField>()
         for (i in fields.indices) {
-            val custom = customAt(i)
-            if (custom == null && !roleAt(i).isStoredAsExtra) continue
-            if (!isEnabledAt(i)) continue
             val value = fieldValues.getOrElse(i) { "" }
             if (value.isBlank()) continue
-            extras += if (custom != null) {
-                ExtraField(displayLabel(i), value, FieldRole.EXTRA, custom.id)
-            } else {
-                ExtraField(displayLabel(i), value, roleAt(i))
+            when (val target = targetAt(i)) {
+                is FieldTarget.BuiltIn -> if (target.role.isStoredAsExtra) {
+                    extras += ExtraField(target.role.label, value, target.role)
+                }
+                is FieldTarget.Custom -> {
+                    val custom = customAt(i) ?: continue
+                    extras += ExtraField(displayLabel(i), value, null, custom.id)
+                }
+                FieldTarget.Unused -> Unit
             }
         }
         return NoteContent(
@@ -254,12 +257,6 @@ data class FieldMapping(
             extras = extras,
         )
     }
-
-    private fun normalizedCustomIds(): List<String?> =
-        List(fields.size) { i -> customIds.getOrNull(i) }
-
-    private fun clearedCustomId(index: Int): List<String?> =
-        if (customIds.isEmpty()) customIds else normalizedCustomIds().toMutableList().also { it[index] = null }
 
     companion object {
         private val VOCAB_HINTS = setOf(
@@ -292,18 +289,30 @@ data class FieldMapping(
             return best
         }
 
+        /** Builds a stable, readable custom field id from a raw field name, avoiding [existing]. */
+        fun freshCustomId(rawName: String, existing: Collection<CustomField>): String {
+            val cleaned = rawName.trim().ifEmpty { "字段" }
+                .map { ch -> if (ch.isLetterOrDigit() || ch == '_') ch else '_' }
+                .joinToString("")
+                .trim('_')
+                .ifEmpty { "field" }
+                .take(40)
+            val base = "cf_$cleaned"
+            val taken = existing.mapTo(HashSet()) { it.id }
+            if (base !in taken) return base
+            return generateSequence(2) { it + 1 }.map { "${base}_$it" }.first { it !in taken }
+        }
+
         /**
-         * Guesses roles and a layout from a note type's name and field names. Aliases cover the
-         * common English and Chinese field naming conventions; unmatched fields stay in the
-         * generic [FieldRole.EXTRA] category (named after the raw field) and users can adjust the
-         * result in the import wizard or per package later.
+         * Guesses roles and a layout from a note type's names. Built-in aliases cover the common
+         * English and Chinese field naming conventions. Raw fields that match no built-in role
+         * each become their own [CustomField], named after the raw field.
          */
         fun guess(noteTypeName: String, isCloze: Boolean, fields: List<String>): FieldMapping {
-            val roles = MutableList(fields.size) { FieldRole.EXTRA }
+            val targets = MutableList<FieldTarget>(fields.size) { FieldTarget.Unused }
             val used = BooleanArray(fields.size)
 
             for (role in FieldRole.entries) {
-                if (role == FieldRole.EXTRA) continue
                 var bestIndex = -1
                 var bestScore = 0
                 fields.forEachIndexed { i, name ->
@@ -316,24 +325,38 @@ data class FieldMapping(
                     }
                 }
                 if (bestIndex >= 0) {
-                    roles[bestIndex] = role
+                    targets[bestIndex] = FieldTarget.BuiltIn(role)
                     used[bestIndex] = true
                 }
             }
 
-            if (fields.isNotEmpty() && FieldRole.WORD !in roles) {
+            if (fields.isNotEmpty() && FieldTarget.BuiltIn(FieldRole.WORD) !in targets) {
                 // A note type with no recognizable names still needs a front side.
-                val i = roles.indexOf(FieldRole.EXTRA).coerceAtLeast(0)
-                roles[i] = FieldRole.WORD
+                val i = targets.indexOfFirst { it == FieldTarget.Unused }.let { if (it >= 0) it else 0 }
+                targets[i] = FieldTarget.BuiltIn(FieldRole.WORD)
             }
 
+            val customFields = ArrayList<CustomField>()
+            val resolved = fields.indices.map { i ->
+                val target = targets[i]
+                if (target is FieldTarget.Unused) {
+                    val rawName = fields.getOrElse(i) { "" }.trim().ifBlank { "字段 ${i + 1}" }
+                    val id = freshCustomId(rawName, customFields)
+                    customFields += CustomField(id, rawName)
+                    FieldTarget.Custom(id)
+                } else {
+                    target
+                }
+            }
+
+            val roles = resolved.mapNotNull { (it as? FieldTarget.BuiltIn)?.role }
             val layout = when {
                 isCloze -> CardLayout.CLOZE
                 roles.any { it in VOCAB_HINTS } -> CardLayout.VOCABULARY
-                roles.count { !it.isStoredAsExtra } >= 2 -> CardLayout.BASIC
+                roles.count { it.isFixed } >= 2 -> CardLayout.BASIC
                 else -> CardLayout.FIELDS
             }
-            return FieldMapping(fields, roles, layout)
+            return FieldMapping(fields, resolved, layout, customFields)
         }
     }
 }

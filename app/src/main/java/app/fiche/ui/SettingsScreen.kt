@@ -113,30 +113,57 @@ fun SettingsScreen(controller: FicheController) {
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
+                        val font = controller.customFont
                         Text("自定义字体", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = controller.customFont?.let { "当前字体：${it.name}（应用于界面与卡片内容）" }
-                                ?: "当前字体：系统默认",
+                            text = font?.let { "当前字体：${it.name}" } ?: "当前字体：系统默认",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
+                        if (font != null) {
+                            val scope = controller.fontScope
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = when {
+                                    scope.ui && scope.cards -> "已应用于：应用界面与卡片内容"
+                                    scope.ui -> "已应用于：仅应用界面"
+                                    scope.cards -> "已应用于：仅卡片内容"
+                                    else -> "尚未应用到界面或卡片"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.primary,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FontScopeRow(
+                                title = "应用界面",
+                                subtitle = "标题、按钮、列表等应用界面文字",
+                                checked = scope.ui,
+                                onChange = { controller.setFontUiEnabled(it) },
+                            )
+                            FontScopeRow(
+                                title = "卡片内容",
+                                subtitle = "学习时卡片正反面的正文",
+                                checked = scope.cards,
+                                onChange = { controller.setFontCardsEnabled(it) },
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Button(
                                 onClick = { fontLauncher.launch(arrayOf("*/*")) },
                                 shape = RoundedCornerShape(14.dp),
                             ) {
-                                Text(if (controller.customFont == null) "导入字体文件" else "更换字体")
+                                Text(if (font == null) "导入字体文件" else "更换字体")
                             }
-                            if (controller.customFont != null) {
+                            if (font != null) {
                                 Spacer(Modifier.width(10.dp))
                                 TextButton(onClick = { controller.clearCustomFont() }) { Text("恢复默认字体") }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "支持 .ttf / .otf 字体文件，同时作用于应用界面和卡片正文。字体文件损坏或无法解析时会自动回退为系统默认字体。",
+                            text = "支持 .ttf / .otf 字体文件，可分别选择用于应用界面或卡片内容；字体文件损坏或无法解析时会自动回退为系统默认字体。",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.outline,
                         )
@@ -338,6 +365,22 @@ private fun formatIn(seconds: Long, unit: IntervalUnit): String {
     val rounded = Math.round(value * 100.0) / 100.0
     return if (rounded == Math.floor(rounded)) rounded.toLong().toString()
     else String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+}
+
+@Composable
+private fun FontScopeRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
 
 @Composable

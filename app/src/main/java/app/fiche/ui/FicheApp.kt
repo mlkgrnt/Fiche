@@ -55,7 +55,12 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    FicheTheme(darkTheme = dark, fontFamily = controller.customFont?.family) {
+    val font = controller.customFont
+    FicheTheme(
+        darkTheme = dark,
+        uiFontFamily = font?.takeIf { controller.fontScope.ui }?.family,
+        cardFontFamily = font?.takeIf { controller.fontScope.cards }?.family,
+    ) {
         Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize()) {

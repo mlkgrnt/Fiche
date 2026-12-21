@@ -6,6 +6,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -157,20 +159,31 @@ private fun Typography.withFontFamily(family: FontFamily): Typography = Typograp
     labelSmall = labelSmall.copy(fontFamily = family),
 )
 
+/** Typography used for card content (study cards), independent of the app UI font. */
+val LocalCardTypography = staticCompositionLocalOf { FicheTypography }
+
 @Composable
 fun FicheTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    fontFamily: FontFamily? = null,
+    uiFontFamily: FontFamily? = null,
+    cardFontFamily: FontFamily? = null,
     content: @Composable () -> Unit,
 ) {
-    val typography = if (fontFamily == null) {
+    val uiTypography = if (uiFontFamily == null) {
         FicheTypography
     } else {
-        FicheTypography.withFontFamily(fontFamily)
+        FicheTypography.withFontFamily(uiFontFamily)
     }
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        typography = typography,
-        content = content,
-    )
+    val cardTypography = if (cardFontFamily == null) {
+        FicheTypography
+    } else {
+        FicheTypography.withFontFamily(cardFontFamily)
+    }
+    CompositionLocalProvider(LocalCardTypography provides cardTypography) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColors else LightColors,
+            typography = uiTypography,
+            content = content,
+        )
+    }
 }

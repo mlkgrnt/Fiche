@@ -11,6 +11,12 @@ data class CustomFontUi(
     val family: FontFamily,
 )
 
+/** Where the custom font is applied: app UI, card content, or both. */
+data class FontScope(
+    val ui: Boolean = true,
+    val cards: Boolean = true,
+)
+
 /**
  * Loads a user-imported font file. Returns null when the file is missing, not an sfnt font, or
  * cannot be parsed — callers then fall back to the system default font.

@@ -51,7 +51,6 @@ import app.fiche.render.FieldRole
 fun ImportScreen(controller: FicheController) {
     val state = controller.importState
     val colors = MaterialTheme.colorScheme
-    var editingTypeId by remember { mutableStateOf<Long?>(null) }
 
     Column(
         Modifier
@@ -71,31 +70,13 @@ fun ImportScreen(controller: FicheController) {
             ImportUi.Stage.READY -> {
                 val preview = state.preview
                 if (preview != null) {
-                    ReadyPane(controller, preview, state.mappings) { editingTypeId = it }
+                    ReadyPane(controller, preview, state.mappings)
                 }
             }
             ImportUi.Stage.DONE -> {
                 val result = state.result
                 if (result != null) DonePane(result) { controller.goHome() }
             }
-        }
-    }
-
-    val editing = editingTypeId
-    val preview = state.preview
-    if (state.stage == ImportUi.Stage.READY && preview != null && editing != null) {
-        val noteType = preview.noteTypes.firstOrNull { it.id == editing }
-        if (noteType != null) {
-            MappingEditorDialog(
-                title = noteType.name,
-                subtitle = "${noteType.fields.size} 个字段 · ${noteType.noteCount} 条笔记",
-                fields = noteType.fields,
-                mapping = state.mappings[noteType.id] ?: noteType.mapping,
-                onChange = { controller.updateImportMapping(noteType.id, it) },
-                onDismiss = { editingTypeId = null },
-                onConfirm = { editingTypeId = null },
-                sampleFields = noteType.sampleFields,
-            )
         }
     }
 }
@@ -137,7 +118,6 @@ private fun ReadyPane(
     controller: FicheController,
     preview: ImportPreview,
     mappings: Map<Long, FieldMapping>,
-    onEdit: (Long) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxSize()) {
@@ -163,7 +143,7 @@ private fun ReadyPane(
             item { SummaryCard(preview) }
             item {
                 Text(
-                    text = "笔记类型与版式 · 点按调整字段",
+                    text = "笔记类型与版式 · 导入后可在卡包设置里调整版式与字段",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.primary,
                     modifier = Modifier.padding(top = 8.dp),
@@ -171,7 +151,7 @@ private fun ReadyPane(
             }
             items(preview.noteTypes, key = { it.id }) { noteType ->
                 val mapping = mappings[noteType.id] ?: noteType.mapping
-                NoteTypeCard(noteType, mapping) { onEdit(noteType.id) }
+                NoteTypeCard(noteType, mapping)
             }
             if (preview.deckNames.isNotEmpty()) {
                 item {
@@ -228,10 +208,9 @@ private fun SummaryCard(preview: ImportPreview) {
 }
 
 @Composable
-private fun NoteTypeCard(noteType: NoteTypePreview, mapping: FieldMapping, onClick: () -> Unit) {
+private fun NoteTypeCard(noteType: NoteTypePreview, mapping: FieldMapping) {
     val colors = MaterialTheme.colorScheme
     Surface(
-        onClick = onClick,
         color = colors.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
@@ -253,9 +232,24 @@ private fun NoteTypeCard(noteType: NoteTypePreview, mapping: FieldMapping, onCli
                 text = mapping.fields.indices.joinToString("   ") { i -> "${mapping.fields[i]}→${mapping.displayLabel(i)}" },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
-                maxLines = 3,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (noteType.reusedMapping) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = "沿用这个卡包已保存的字段映射（原始字段没有变化）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.primary,
+                )
+            } else if (mapping.customFields.isNotEmpty()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    text = "未匹配内置分类的 ${mapping.customFields.size} 个字段已自动建为自定义字段",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.outline,
+                )
+            }
         }
     }
 }

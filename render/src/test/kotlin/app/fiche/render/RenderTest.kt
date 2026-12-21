@@ -129,15 +129,22 @@ class RenderTest {
 
     // ------------------------------------------------------------------ field mapping
 
+    private fun rolesOf(mapping: FieldMapping): List<FieldRole?> =
+        mapping.targets.map { (it as? FieldTarget.BuiltIn)?.role }
+
     @Test
     fun guessesLayoutsForCommonNoteTypes() {
         val basic = FieldMapping.guess("Basic", false, listOf("Front", "Back"))
-        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION), basic.roles)
+        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION), rolesOf(basic))
         assertEquals(CardLayout.BASIC, basic.layout)
 
+        // Unmatched fields become custom fields named after the raw field (one-to-one).
         val cloze = FieldMapping.guess("Cloze", true, listOf("Text", "Back Extra"))
         assertEquals(CardLayout.CLOZE, cloze.layout)
-        assertEquals(listOf(FieldRole.WORD, FieldRole.EXTRA), cloze.roles)
+        assertEquals(listOf(FieldRole.WORD, null), rolesOf(cloze))
+        assertEquals(listOf("Back Extra"), cloze.customFields.map { it.label })
+        assertEquals("Back Extra", cloze.displayLabel(1))
+        assertTrue(cloze.isCustom(1))
 
         val rich = FieldMapping.guess(
             "Rich Note", false, listOf("Expression", "Reading", "Meaning", "Example", "Notes"),
@@ -147,8 +154,9 @@ class RenderTest {
                 FieldRole.WORD, FieldRole.PRONUNCIATION, FieldRole.DEFINITION,
                 FieldRole.EXAMPLE, FieldRole.NOTE,
             ),
-            rich.roles,
+            rolesOf(rich),
         )
+        assertTrue(rich.customFields.isEmpty())
         assertEquals(CardLayout.VOCABULARY, rich.layout)
 
         val vocab = FieldMapping.guess(
@@ -161,27 +169,66 @@ class RenderTest {
                 FieldRole.WORD, FieldRole.DEFINITION, FieldRole.TRANSLATION,
                 FieldRole.EXAMPLE, FieldRole.PRONUNCIATION, FieldRole.IMAGE,
             ),
-            vocab.roles,
+            rolesOf(vocab),
         )
 
         val chinese = FieldMapping.guess("单词卡", false, listOf("单词", "释义", "例句"))
-        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.EXAMPLE), chinese.roles)
+        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.EXAMPLE), rolesOf(chinese))
         assertEquals(CardLayout.VOCABULARY, chinese.layout)
 
         val unknown = FieldMapping.guess("Custom", false, listOf("甲", "乙"))
-        assertEquals(listOf(FieldRole.WORD, FieldRole.EXTRA), unknown.roles)
+        assertEquals(listOf(FieldRole.WORD, null), rolesOf(unknown))
         assertEquals(CardLayout.FIELDS, unknown.layout)
+        assertEquals(listOf("乙"), unknown.customFields.map { it.label })
+        assertEquals("乙", unknown.displayLabel(1))
+        // Raw fields keep a readable, unique custom-field id.
+        assertEquals("cf_乙", unknown.customFields.single().id)
+    }
+
+    @Test
+    fun unmatchedFieldsBecomeDistinctCustomFields() {
+        val fields = listOf("Word", "Notes", "Source", "Source")
+        val mapping = FieldMapping.guess("Deck", false, fields)
+        assertEquals(listOf(FieldRole.WORD, FieldRole.NOTE, null, null), rolesOf(mapping))
+        assertEquals(2, mapping.customFields.size)
+        assertEquals(listOf("Source", "Source"), mapping.customFields.map { it.label })
+        assertTrue(mapping.customFields[0].id != mapping.customFields[1].id)
+        assertEquals(mapping.customFields[0].id, mapping.categoryKeyAt(2))
+        assertEquals(mapping.customFields[1].id, mapping.categoryKeyAt(3))
+        // Every raw field has exactly one target: 2 built-ins + 2 custom fields.
+        assertEquals(listOf("Word", "Notes", "Source", "Source"), mapping.fields)
+        assertTrue(mapping.targets.none { it == FieldTarget.Unused })
+        // Lookups by role / custom id return null (not -1) when nothing is mapped to them.
+        assertEquals(0, mapping.indexOfRole(FieldRole.WORD))
+        assertEquals(1, mapping.indexOfRole(FieldRole.NOTE))
+        assertNull(mapping.indexOfRole(FieldRole.IMAGE))
+        assertEquals("Word", mapping.fieldFor(FieldRole.WORD))
+        assertNull(mapping.fieldFor(FieldRole.DEFINITION))
+        assertEquals(2, mapping.indexOfCustom(mapping.customFields[0].id))
+        assertEquals(3, mapping.indexOfCustom(mapping.customFields[1].id))
+        assertNull(mapping.indexOfCustom("missing"))
     }
 
     @Test
     fun reassigningRoleSwapsInsteadOfDuplicating() {
         val mapping = FieldMapping.guess("Mine", false, listOf("Word", "Notes", "Extra2"))
-            .withRole(1, FieldRole.DEFINITION)
-            .withRole(0, FieldRole.DEFINITION)
-        assertEquals(listOf(FieldRole.DEFINITION, FieldRole.WORD, FieldRole.EXTRA), mapping.roles)
-        val layout = mapping.withLayout(CardLayout.FIELDS)
+        assertEquals(listOf(FieldRole.WORD, FieldRole.NOTE, null), rolesOf(mapping))
+        // NOTE moves from field 1 to field 0? No: swap two built-in roles.
+        val swapped = mapping
+            .withBuiltIn(1, FieldRole.DEFINITION)
+            .withBuiltIn(0, FieldRole.DEFINITION)
+        assertEquals(listOf(FieldRole.DEFINITION, FieldRole.WORD, null), rolesOf(swapped))
+        assertEquals(CardLayout.VOCABULARY, swapped.layout)
+        val layout = swapped.withLayout(CardLayout.FIELDS)
         assertEquals(CardLayout.FIELDS, layout.layout)
-        assertEquals(listOf(FieldRole.DEFINITION, FieldRole.WORD, FieldRole.EXTRA), layout.roles)
+        assertEquals(listOf(FieldRole.DEFINITION, FieldRole.WORD, null), rolesOf(layout))
+
+        // Moving a built-in role to a custom-mapped field leaves the displaced field unused and
+        // drops the custom field that no longer belongs to any raw field.
+        val moved = mapping.withBuiltIn(2, FieldRole.NOTE)
+        assertEquals(listOf(FieldRole.WORD, null, FieldRole.NOTE), rolesOf(moved))
+        assertEquals(FieldTarget.Unused, moved.targetAt(1))
+        assertTrue(moved.customFields.isEmpty())
     }
 
     // ------------------------------------------------------------------ card layouts
@@ -364,25 +411,28 @@ class RenderTest {
                 FieldRole.WORD, FieldRole.PART_OF_SPEECH, FieldRole.DEFINITION, FieldRole.SYNONYM,
                 FieldRole.ANTONYM, FieldRole.COLLOCATION, FieldRole.FORM, FieldRole.ETYMOLOGY, FieldRole.NOTE,
             ),
-            mapping.roles,
+            rolesOf(mapping),
         )
         assertEquals(CardLayout.VOCABULARY, mapping.layout)
         assertEquals("词性", mapping.displayLabel(1))
         assertEquals("同义词", mapping.displayLabel(3))
-        assertEquals("Notes", FieldMapping(fields, List(fields.size) { FieldRole.EXTRA }, CardLayout.FIELDS).displayLabel(8))
+        assertTrue(mapping.customFields.isEmpty())
 
-        // Split the generic 附加 category into self-named custom fields.
-        var custom = mapping
-            .withAddedCustomField("记忆技巧", "cf1")
-            .withCustom(8, "cf1")
-            .withAddedCustomField("近义表达")
-        val secondId = custom.customFields.last().id
-        assertTrue(secondId != "cf1" && secondId != FieldRole.SYNONYM.name)
-        custom = custom.withCustom(3, secondId)
+        // Turn the Synonyms / Notes fields into named custom fields; their ids are derived from
+        // the raw field names and stay stable when the label is renamed.
+        val custom = mapping
+            .withCustom(3, "近义表达")
+            .withCustom(8, "记忆技巧")
+        val synonymsId = custom.customAt(3)!!.id
+        val notesId = custom.customAt(8)!!.id
         assertEquals("记忆技巧", custom.displayLabel(8))
         assertEquals("近义表达", custom.displayLabel(3))
-        assertEquals(listOf("cf1", secondId), listOf(custom.categoryKeyAt(8), custom.categoryKeyAt(3)))
+        assertEquals(listOf(synonymsId, notesId), listOf(custom.categoryKeyAt(3), custom.categoryKeyAt(8)))
         assertTrue(custom.isCustom(3) && custom.isCustom(8) && !custom.isCustom(0))
+        assertEquals(listOf("cf_Synonyms", "cf_Notes"), listOf(synonymsId, notesId))
+        val renamed = custom.withCustom(8, "记忆方法")
+        assertEquals(notesId, renamed.customAt(8)!!.id)
+        assertEquals("记忆方法", renamed.displayLabel(8))
 
         val content = custom.toContent(
             listOf(
@@ -390,10 +440,11 @@ class RenderTest {
                 "ubiquitous computing", "ubiquitous / more ubiquitous", "Latin ubique", "everywhere at once",
             ),
         )
-        assertEquals(ExtraField("近义表达", "omnipresent", FieldRole.EXTRA, secondId), content.extras[1])
-        assertEquals(ExtraField("记忆技巧", "everywhere at once", FieldRole.EXTRA, "cf1"), content.extras.last())
-        assertEquals(FieldRole.EXTRA, ExtraField("X", "y").role)
-        assertTrue(!ExtraField("X", "y").isCustom)
+        assertEquals(ExtraField("近义表达", "omnipresent", null, synonymsId), content.extras[1])
+        assertEquals(ExtraField("记忆技巧", "everywhere at once", null, notesId), content.extras.last())
+        val plainExtra = ExtraField("X", "y")
+        assertNull(plainExtra.role)
+        assertTrue(plainExtra.isCustom)
 
         val forward = CardRenderer.render(content)
         assertIs<Block.Heading>(forward.front.first())
@@ -405,12 +456,12 @@ class RenderTest {
             forward.back.filterIsInstance<Block.Section>().map { it.label },
         )
 
-        // Custom faces can pick individual extra categories, including each custom field separately.
+        // Custom faces can pick individual categories, including each custom field separately.
         val customFace = CardRenderer.render(
             content,
             options = RenderOptions(
-                frontKeys = setOf(FieldRole.PART_OF_SPEECH.name, secondId),
-                backKeys = setOf(FieldRole.WORD.name, FieldRole.COLLOCATION.name, "cf1"),
+                frontKeys = setOf(FieldRole.PART_OF_SPEECH.name, synonymsId),
+                backKeys = setOf(FieldRole.WORD.name, FieldRole.COLLOCATION.name, notesId),
             ),
         )
         assertEquals(listOf("近义表达"), customFace.front.filterIsInstance<Block.Section>().map { it.label })
@@ -428,41 +479,47 @@ class RenderTest {
     }
 
     @Test
-    fun builtInRolesCanBeDisabledAndDeletedCustomFieldsFallBack() {
+    fun builtInAndCustomFieldsCanBeEditedAndDeleted() {
         val fields = listOf("Word", "Definition", "Meaning Note", "Verb Forms", "Irregular")
         val mapping = FieldMapping.guess("Spanish", false, fields)
-            .withRole(3, FieldRole.FORM)
-            .withAddedCustomField("不规则变化", "cf1")
-            .withCustom(4, "cf1")
-        assertEquals("不规则变化", mapping.displayLabel(4))
+        // "Irregular" is unmatched and starts out as a custom field named after the raw field.
+        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.NOTE, FieldRole.FORM, null), rolesOf(mapping))
+        assertEquals("Irregular", mapping.displayLabel(4))
         assertEquals("词形", mapping.displayLabel(3))
+        val custom = mapping.withCustom(4, "不规则变化")
+        val irregularId = custom.customAt(4)!!.id
+        assertEquals("cf_Irregular", irregularId)
+        assertEquals("不规则变化", custom.displayLabel(4))
 
-        // Disabling a built-in role drops it from the content without deleting its mapping.
-        val disabled = mapping.withRoleDisabled(FieldRole.DEFINITION, true)
-        assertEquals(FieldRole.DEFINITION, disabled.roleAt(1))
-        val content = disabled.toContent(listOf("hablar", "to speak", "memo", "hablo / hablas", "irregular"))
-        assertEquals("", content.definition)
-        assertEquals(listOf("备注" to FieldRole.NOTE.name, "词形" to FieldRole.FORM.name, "不规则变化" to "cf1"), content.extras.map { it.label to it.key })
+        val values = listOf("hablar", "to speak", "memo", "hablo / hablas", "irregular")
+        val content = custom.toContent(values)
+        assertEquals(
+            listOf("备注" to "NOTE", "词形" to "FORM", "不规则变化" to irregularId),
+            content.extras.map { it.label to it.key },
+        )
         assertEquals("hablar", content.word)
-        val reEnabled = disabled.withRoleDisabled(FieldRole.DEFINITION, false)
-        assertEquals("to speak", reEnabled.toContent(listOf("hablar", "to speak", "memo", "hablo / hablas", "irregular")).definition)
 
-        // Disabling a custom field hides it too.
-        val customOff = mapping.withCustomDisabled("cf1", true)
-        assertEquals(listOf("memo", "hablo / hablas"), customOff.toContent(listOf("hablar", "to speak", "memo", "hablo / hablas", "irregular")).extras.map { it.value })
+        // Deleting the built-in 释义 mapping removes the definition column; restoring it brings it back.
+        val withoutDefinition = custom.withoutTarget(1)
+        assertEquals(FieldTarget.Unused, withoutDefinition.targetAt(1))
+        assertEquals("", withoutDefinition.toContent(values).definition)
+        assertEquals(listOf("memo", "hablo / hablas", "irregular"), withoutDefinition.toContent(values).extras.map { it.value })
+        val restored = withoutDefinition.withBuiltIn(1, FieldRole.DEFINITION)
+        assertEquals("to speak", restored.toContent(values).definition)
 
-        // Renaming updates the label used in content.
-        val renamed = customOff.withCustomFieldLabel("cf1", "不规则变位")
-        assertEquals("不规则变位", renamed.withCustomDisabled("cf1", false).toContent(listOf("hablar", "to speak", "memo", "hablo / hablas", "irregular")).extras.last().label)
+        // Deleting the custom field drops it from the content and from the custom field list.
+        val withoutCustom = custom.withoutTarget(4)
+        assertTrue(withoutCustom.customFields.isEmpty())
+        val afterDelete = withoutCustom.toContent(values)
+        assertEquals(listOf("备注", "词形"), afterDelete.extras.map { it.label })
+        assertEquals("hablar", afterDelete.word)
+        assertEquals("to speak", afterDelete.definition)
 
-        // Deleting a custom field turns its fields back into plain 附加 (raw field name label).
-        val removed = mapping.withoutCustomField("cf1")
-        assertTrue(removed.customFields.isEmpty())
-        val afterDelete = removed.toContent(listOf("hablar", "to speak", "memo", "hablo / hablas", "irregular"))
-        val last = afterDelete.extras.last()
-        assertEquals("Irregular", last.label)
-        assertEquals(FieldRole.EXTRA, last.role)
-        assertTrue(!last.isCustom)
+        // Turning a built-in field into a custom field frees the built-in role.
+        val converted = custom.withCustom(2, "记忆备注")
+        assertEquals(null, converted.roleAt(2))
+        assertTrue(converted.isCustom(2))
+        assertEquals("记忆备注", converted.displayLabel(2))
     }
 
     @Test
@@ -473,20 +530,18 @@ class RenderTest {
         assertEquals(
             listOf(
                 FieldRole.WORD, FieldRole.PRONUNCIATION, FieldRole.PART_OF_SPEECH, FieldRole.DEFINITION,
-                FieldRole.EXAMPLE, FieldRole.EXTRA, FieldRole.FORM, FieldRole.EXTRA, FieldRole.EXTRA, FieldRole.EXTRA,
+                FieldRole.EXAMPLE, null, FieldRole.FORM, null, null, null,
             ),
-            guessed.roles,
+            rolesOf(guessed),
         )
+        // Every unmatched raw field automatically became its own custom field.
+        assertEquals(listOf("例句译文", "原形", "不规则变化", "来源"), guessed.customFields.map { it.label })
         assertEquals("词形", guessed.displayLabel(6))
         assertEquals("原形", guessed.displayLabel(7))
+        assertTrue(guessed.isCustom(5) && !guessed.isCustom(6))
 
-        // Turn 变位形式 / 原形 / 不规则变化 / 来源 into their own fields and disable 来源.
-        val custom = guessed
-            .withAddedCustomField("变位形式", "cf1").withCustom(6, "cf1")
-            .withAddedCustomField("原形", "cf2").withCustom(7, "cf2")
-            .withAddedCustomField("不规则变化", "cf3").withCustom(8, "cf3")
-            .withAddedCustomField("来源", "cf4").withCustom(9, "cf4")
-            .withCustomDisabled("cf4", true)
+        // Remove the 来源 field to hide it everywhere.
+        val custom = guessed.withoutTarget(9)
         val content = custom.toContent(
             listOf(
                 "hablar", "/aˈβlaɾ/", "v.", "说话", "Yo hablo español.", "我说西班牙语。",
@@ -495,70 +550,85 @@ class RenderTest {
         )
         assertEquals("hablar", content.word)
         assertEquals("说话", content.definition)
-        // Fixed 例句 stays in its column; the custom fields and the remaining 附加 fields live in extras.
-        // 来源 was mapped to the disabled EXTRA role, so it is dropped from the content.
-        assertEquals(listOf("词性", "例句译文", "变位形式", "原形", "不规则变化"), content.extras.map { it.label })
+        assertEquals(listOf("词性", "例句译文", "词形", "原形", "不规则变化"), content.extras.map { it.label })
         assertEquals(
-            listOf(FieldRole.PART_OF_SPEECH, FieldRole.EXTRA, FieldRole.EXTRA, FieldRole.EXTRA, FieldRole.EXTRA),
+            listOf(FieldRole.PART_OF_SPEECH, null, FieldRole.FORM, null, null),
             content.extras.map { it.role },
         )
-        assertEquals(listOf("PART_OF_SPEECH", "EXTRA", "cf1", "cf2", "cf3"), content.extras.map { it.key })
-        assertTrue(content.extras.drop(2).all { it.isCustom })
-        assertTrue(!content.extras[0].isCustom && !content.extras[1].isCustom)
+        assertEquals(
+            listOf("PART_OF_SPEECH", "cf_例句译文", "FORM", "cf_原形", "cf_不规则变化"),
+            content.extras.map { it.key },
+        )
+        assertTrue(content.extras[1].isCustom && content.extras[3].isCustom && content.extras[4].isCustom)
+        assertTrue(!content.extras[0].isCustom && !content.extras[2].isCustom)
 
         val render = CardRenderer.render(content)
         assertIs<Block.Heading>(render.front.first())
         assertEquals(
-            listOf("释义", "例句", "例句译文", "变位形式", "原形", "不规则变化"),
+            listOf("释义", "例句", "词形", "例句译文", "原形", "不规则变化"),
             render.back.filterIsInstance<Block.Section>().map { it.label },
         )
         // Selecting only custom categories on the front excludes fixed fields.
         val customFront = CardRenderer.render(
             content,
-            options = RenderOptions(frontKeys = setOf("WORD", "cf3"), backKeys = setOf("DEFINITION", "cf1", "cf2")),
+            options = RenderOptions(
+                frontKeys = setOf("WORD", "cf_不规则变化"),
+                backKeys = setOf("DEFINITION", "cf_例句译文", "cf_原形"),
+            ),
         )
         assertEquals("hablar", assertIs<Block.Heading>(customFront.front.first()).inlines.joinToString("") { textOf(it) })
         assertEquals(listOf("不规则变化"), customFront.front.filterIsInstance<Block.Section>().map { it.label })
-        assertEquals(listOf("释义", "变位形式", "原形"), customFront.back.filterIsInstance<Block.Section>().map { it.label })
+        assertEquals(listOf("释义", "例句译文", "原形"), customFront.back.filterIsInstance<Block.Section>().map { it.label })
     }
 
     @Test
-    fun customRoleSwapsOnlyFixedRoles() {
-        // Extra-storage roles can be assigned to several fields at once without displacing each other.
+    fun mappingStaysOneToOneWhenEditingTargets() {
         val mapping = FieldMapping.guess("Vocab", false, listOf("Word", "Meaning", "Note 1", "Note 2"))
-        assertEquals(
-            listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.NOTE, FieldRole.EXTRA),
-            mapping.roles,
-        )
-        val both = mapping.withRole(3, FieldRole.NOTE)
-        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.NOTE, FieldRole.NOTE), both.roles)
-        val swapped = both.withRole(0, FieldRole.DEFINITION)
-        assertEquals(listOf(FieldRole.DEFINITION, FieldRole.WORD, FieldRole.NOTE, FieldRole.NOTE), swapped.roles)
+        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.NOTE, null), rolesOf(mapping))
+        assertEquals("Note 2", mapping.displayLabel(3))
 
-        // Fixed-role swap ignores custom-mapped fields; mapping a field to a custom field clears its built-in role.
+        // NOTE is already held by field 2: moving it to the custom field 3 leaves field 2 unused.
+        val both = mapping.withBuiltIn(3, FieldRole.NOTE)
+        assertEquals(listOf(FieldRole.WORD, FieldRole.DEFINITION, null, FieldRole.NOTE), rolesOf(both))
+        assertEquals(FieldTarget.Unused, both.targetAt(2))
+        assertTrue(both.customFields.isEmpty())
+
+        val swapped = both.withBuiltIn(0, FieldRole.NOTE)
+        assertEquals(listOf(FieldRole.NOTE, FieldRole.DEFINITION, null, FieldRole.WORD), rolesOf(swapped))
+        assertEquals(FieldRole.WORD, swapped.roleAt(3))
+
         val base = FieldMapping(
             listOf("A", "B", "C"),
-            listOf(FieldRole.WORD, FieldRole.DEFINITION, FieldRole.EXTRA),
+            listOf(
+                FieldTarget.BuiltIn(FieldRole.WORD),
+                FieldTarget.BuiltIn(FieldRole.DEFINITION),
+                FieldTarget.Unused,
+            ),
             CardLayout.BASIC,
-        ).withAddedCustomField("自定义", "cf1").withCustom(2, "cf1")
-        val withCustom = base.withCustom(1, "cf1")
-        assertEquals(listOf(FieldRole.WORD, FieldRole.EXTRA, FieldRole.EXTRA), withCustom.roles)
-        assertEquals(listOf(null, "cf1", "cf1"), withCustom.customIds)
-        val reassigned = withCustom.withRole(1, FieldRole.WORD)
-        assertEquals(FieldRole.EXTRA, reassigned.roleAt(0))
-        assertEquals(FieldRole.WORD, reassigned.roleAt(1))
-        assertNull(reassigned.customIds.getOrNull(1))
-        assertNull(reassigned.customIds.getOrNull(0))
-        assertEquals("cf1", reassigned.customIds[2])
-        // A custom-mapped field is not a swap target: reassigning it clears its custom mapping and
-        // swaps the fixed role with the field that held it, leaving the displaced field as 附加.
-        val target = base.withRole(2, FieldRole.WORD)
-        assertEquals(FieldRole.EXTRA, target.roleAt(0))
-        assertEquals(FieldRole.WORD, target.roleAt(2))
-        assertNull(target.customIds.getOrNull(2))
+        )
+        val converted = base.withCustom(1, "自定义")
+        assertEquals(null, converted.roleAt(1))
+        assertTrue(converted.isCustom(1))
+        assertEquals("自定义", converted.displayLabel(1))
+        val customId = converted.customAt(1)!!.id
+        // Renaming keeps the same custom field id.
+        assertEquals(customId, converted.withCustom(1, "改名").customAt(1)!!.id)
+        // Mapping a custom-mapped field back to a built-in role drops the custom field and leaves
+        // the displaced built-in field unused.
+        val back = converted.withBuiltIn(1, FieldRole.WORD)
+        assertEquals(listOf(null, FieldRole.WORD, null), rolesOf(back))
+        assertEquals(FieldRole.WORD, back.roleAt(1))
+        assertEquals(FieldTarget.Unused, back.targetAt(0))
+        assertTrue(back.customFields.isEmpty())
 
-        // Unknown custom ids are ignored.
-        assertEquals(base, base.withCustom(0, "missing"))
+        // Dangling custom targets are repaired when sanitizing.
+        val cleaned = FieldMapping(
+            listOf("A"),
+            listOf(FieldTarget.Custom("missing")),
+            CardLayout.FIELDS,
+        ).sanitized()
+        assertEquals(FieldTarget.Unused, cleaned.targetAt(0))
+        assertTrue(cleaned.customFields.isEmpty())
     }
 
     // ------------------------------------------------------------------ helpers

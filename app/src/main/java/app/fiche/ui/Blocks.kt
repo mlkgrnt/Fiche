@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import app.fiche.render.AnkiHtml
 import app.fiche.render.Block
 import app.fiche.render.Inline
+import app.fiche.ui.theme.LocalCardTypography
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -69,22 +70,22 @@ private fun BlockView(block: Block, mediaDir: File) {
     when (block) {
         is Block.Paragraph -> Text(
             text = inlinesToAnnotated(block.inlines),
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
+            style = LocalCardTypography.current.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
             color = colors.onSurface,
         )
 
         is Block.Heading -> {
             val style: TextStyle = when (block.level) {
-                1 -> MaterialTheme.typography.headlineLarge
-                2 -> MaterialTheme.typography.headlineSmall
-                else -> MaterialTheme.typography.titleLarge
+                1 -> LocalCardTypography.current.headlineLarge
+                2 -> LocalCardTypography.current.headlineSmall
+                else -> LocalCardTypography.current.titleLarge
             }
             Text(text = inlinesToAnnotated(block.inlines), style = style, color = colors.onSurface)
         }
 
         is Block.Meta -> Text(
             text = inlinesToAnnotated(block.inlines),
-            style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic, fontSize = 15.sp),
+            style = LocalCardTypography.current.bodyMedium.copy(fontStyle = FontStyle.Italic, fontSize = 15.sp),
             color = colors.onSurfaceVariant,
         )
 
@@ -93,7 +94,7 @@ private fun BlockView(block: Block, mediaDir: File) {
                 Row(Modifier.fillMaxWidth()) {
                     Text(
                         text = if (block.ordered) "${index + 1}." else "•",
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
+                        style = LocalCardTypography.current.bodyLarge.copy(fontSize = 17.sp, lineHeight = 27.sp),
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.width(24.dp),
                     )
@@ -118,7 +119,7 @@ private fun BlockView(block: Block, mediaDir: File) {
         is Block.Code -> Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(10.dp)) {
             Text(
                 text = block.text,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp),
+                style = LocalCardTypography.current.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp, lineHeight = 20.sp),
                 color = colors.onSurface,
                 modifier = Modifier.padding(12.dp),
             )
@@ -131,7 +132,7 @@ private fun BlockView(block: Block, mediaDir: File) {
         is Block.Section -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = block.label.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
+                style = LocalCardTypography.current.labelSmall,
                 color = colors.primary,
             )
             BlocksView(block.blocks, mediaDir)
@@ -219,12 +220,12 @@ fun MediaImage(src: String, alt: String?, mediaDir: File) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(
                     text = if (remote) "网络图片未加载" else "图片缺失",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = LocalCardTypography.current.labelSmall,
                     color = colors.onSurfaceVariant,
                 )
                 Text(
                     text = if (remote) src.take(80) else fileName,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = LocalCardTypography.current.bodySmall,
                     color = colors.onSurface,
                 )
             }
@@ -278,7 +279,7 @@ fun AudioChip(name: String, mediaDir: File) {
             }
             Text(
                 text = if (missing) "音频缺失 · $fileName" else fileName,
-                style = MaterialTheme.typography.bodySmall,
+                style = LocalCardTypography.current.bodySmall,
                 color = colors.onSurfaceVariant,
             )
         }

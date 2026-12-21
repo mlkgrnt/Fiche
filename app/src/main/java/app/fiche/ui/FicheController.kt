@@ -34,6 +34,7 @@ import app.fiche.srs.FsrsScheduler
 import app.fiche.srs.IntervalPreview
 import app.fiche.srs.Rating
 import app.fiche.ui.theme.CustomFontUi
+import app.fiche.ui.theme.FontScope
 import app.fiche.ui.theme.loadCustomFontFamily
 import app.fiche.update.ReleaseInfo
 import app.fiche.update.Updater
@@ -182,6 +183,8 @@ class FicheController(private val appContext: Context) {
         private set
     var customFont by mutableStateOf<CustomFontUi?>(null)
         private set
+    var fontScope by mutableStateOf(FontScope())
+        private set
     var screen by mutableStateOf<Screen>(Screen.Home)
         private set
 
@@ -237,8 +240,12 @@ class FicheController(private val appContext: Context) {
                 }.getOrDefault(emptySet())
                 val aliases = runCatching { store.packageAliases() }.getOrDefault(emptyMap())
                 val intervals = FicheStore.decodeCustomIntervals(store.getSetting(KEY_INTERVALS))
+                val fontScope = FontScope(
+                    ui = store.getSetting(KEY_FONT_UI) != "0",
+                    cards = store.getSetting(KEY_FONT_CARDS) != "0",
+                )
                 val (font, fontFallback) = loadStoredFont()
-                LoadedState(mode, expanded, expandedVolumes, aliases, intervals, font, fontFallback)
+                LoadedState(mode, expanded, expandedVolumes, aliases, intervals, font, fontScope, fontFallback)
             }
             themeMode = loaded.mode
             expandedHomePackages = loaded.expanded
@@ -246,6 +253,7 @@ class FicheController(private val appContext: Context) {
             packageAliases = loaded.aliases
             customIntervals = loaded.intervals
             customFont = loaded.font
+            fontScope = loaded.fontScope
             if (loaded.fontFallback) notice = "字体文件无法读取，已回退为系统默认字体"
             refreshHome()
         }
@@ -258,6 +266,7 @@ class FicheController(private val appContext: Context) {
         val aliases: Map<String, String>,
         val intervals: CustomIntervals,
         val font: CustomFontUi?,
+        val fontScope: FontScope,
         val fontFallback: Boolean,
     )
 
@@ -525,10 +534,6 @@ class FicheController(private val appContext: Context) {
         }
     }
 
-    fun updateImportMapping(noteTypeId: Long, mapping: FieldMapping) {
-        importState = importState.copy(mappings = importState.mappings + (noteTypeId to mapping))
-    }
-
     fun commitImport() {
         val current = importState
         val active = session ?: return
@@ -745,12 +750,32 @@ class FicheController(private val appContext: Context) {
     }
 
     fun toggleFrontKey(key: String) = updatePackageConfig { cfg ->
-        cfg.copy(frontKeys = toggleKey(cfg.frontKeys, key))
+        if (cfg.customFields) {
+            cfg.copy(frontKeys = toggleKey(cfg.frontKeys, key))
+        } else {
+            cfg.copy(
+                customFields = true,
+                frontKeys = toggleKey(cfg.frontKeys, key),
+                backKeys = cfg.backKeys + packageCustomIds(),
+            )
+        }
     }
 
     fun toggleBackKey(key: String) = updatePackageConfig { cfg ->
-        cfg.copy(backKeys = toggleKey(cfg.backKeys, key))
+        if (cfg.customFields) {
+            cfg.copy(backKeys = toggleKey(cfg.backKeys, key))
+        } else {
+            cfg.copy(
+                customFields = true,
+                frontKeys = cfg.frontKeys,
+                backKeys = toggleKey(cfg.backKeys + packageCustomIds(), key),
+            )
+        }
     }
+
+    private fun packageCustomIds(): List<String> = packageSettings?.noteTypes.orEmpty()
+        .flatMap { it.mapping.customFields }
+        .map { it.id }
 
     private fun toggleKey(current: Set<String>, key: String): Set<String> =
         if (key in current) current - key else current + key
@@ -759,11 +784,61 @@ class FicheController(private val appContext: Context) {
         val pkg = packageSettings?.packageName ?: return
         scope.launch {
             runCatching {
-                withContext(Dispatchers.IO) { store.applyNoteTypeMapping(noteTypeId, mapping) }
+                withContext(Dispatchers.IO) {
+                    val rewritten = store.applyNoteTypeMapping(noteTypeId, mapping)
+                    syncPackageConfigWithMapping(pkg, mapping)
+                    rewritten
+                }
             }.onSuccess { count ->
-                notice = "已按新映射重写 $count 条笔记"
+                notice = "已更新字段映射，重写 $count 条笔记"
                 reloadPackageSettings(pkg)
-            }.onFailure { notice = "应用映射失败：${it.message}" }
+            }.onFailure { notice = "应用字段映射失败：${it.message}" }
+        }
+    }
+
+    /**
+     * Keeps manual face selections in sync after a mapping change: drops keys of deleted custom
+     * fields, adds newly created custom fields to the answer side, and never leaves a face empty.
+     */
+    private fun syncPackageConfigWithMapping(pkg: String, mapping: FieldMapping) {
+        val cfg = store.packageConfig(pkg)
+        if (!cfg.customFields) return
+        val valid = HashSet<String>()
+        FieldRole.entries.forEach { valid.add(it.name) }
+        store.noteTypes(pkg).forEach { type -> type.mapping.customFields.forEach { valid.add(it.id) } }
+        mapping.customFields.forEach { valid.add(it.id) }
+
+        val front = LinkedHashSet<String>()
+        cfg.frontKeys.forEach { if (it in valid) front.add(it) }
+        val back = LinkedHashSet<String>()
+        cfg.backKeys.forEach { if (it in valid) back.add(it) }
+        for (custom in mapping.customFields) {
+            if (custom.id !in front && custom.id !in back) back.add(custom.id)
+        }
+        if (front.isEmpty()) PackageConfig.defaultFront(cfg.direction).forEach { if (it in valid) front.add(it) }
+        if (back.isEmpty()) PackageConfig.defaultBack(cfg.direction).forEach { if (it in valid) back.add(it) }
+        if (front.isEmpty()) front.add(FieldRole.WORD.name)
+        if (back.isEmpty()) back.add(FieldRole.DEFINITION.name)
+        val next = cfg.copy(frontKeys = front, backKeys = back)
+        if (next != cfg) store.savePackageConfig(pkg, next)
+    }
+
+    /** Deletes a whole package (all volumes, decks, notes, cards, schedules, config and alias). */
+    fun deletePackage(packageName: String) {
+        val displayName = packageAliases[packageName] ?: packageName
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { store.deletePackage(packageName) }
+            }
+            result.onSuccess {
+                expandedHomePackages = expandedHomePackages - packageName
+                expandedHomeVolumes = expandedHomeVolumes.filterNotTo(HashSet()) { it.startsWith("$packageName::") }
+                packageAliases = packageAliases - packageName
+                packageSettings = null
+                notice = "已删除卡包「$displayName」"
+                back()
+                refreshHome()
+            }.onFailure { notice = "删除卡包失败：${it.message}" }
         }
     }
 
@@ -899,6 +974,23 @@ class FicheController(private val appContext: Context) {
             }
             customFont = null
             notice = "已恢复系统默认字体"
+        }
+    }
+
+    fun setFontUiEnabled(enabled: Boolean) = updateFontScope(fontScope.copy(ui = enabled))
+
+    fun setFontCardsEnabled(enabled: Boolean) = updateFontScope(fontScope.copy(cards = enabled))
+
+    private fun updateFontScope(next: FontScope) {
+        if (next == fontScope) return
+        fontScope = next
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    store.setSetting(KEY_FONT_UI, if (next.ui) "1" else "0")
+                    store.setSetting(KEY_FONT_CARDS, if (next.cards) "1" else "0")
+                }
+            }
         }
     }
 
@@ -1099,6 +1191,8 @@ class FicheController(private val appContext: Context) {
         const val KEY_HOME_EXPANDED_VOLUMES = "home_expanded_volumes"
         const val KEY_INTERVALS = "custom_intervals"
         const val KEY_FONT = "custom_font"
+        const val KEY_FONT_UI = "font_use_ui"
+        const val KEY_FONT_CARDS = "font_use_cards"
         const val MAX_FONT_BYTES = 32L * 1024 * 1024
     }
 }

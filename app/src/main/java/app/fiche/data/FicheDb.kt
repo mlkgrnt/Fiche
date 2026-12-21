@@ -24,6 +24,10 @@ class FicheDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
             db.execSQL("ALTER TABLE note_types ADD COLUMN custom_fields TEXT NOT NULL DEFAULT '[]'")
             db.execSQL("ALTER TABLE note_types ADD COLUMN disabled TEXT NOT NULL DEFAULT '{}'")
         }
+        if (oldVersion < 5) {
+            // v5: one-to-one field mapping; unmatched raw fields become their own custom fields.
+            FicheMigration.v4ToV5(db)
+        }
     }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -32,7 +36,7 @@ class FicheDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION)
 
     companion object {
         const val NAME = "fiche.db"
-        const val VERSION = 4
+        const val VERSION = 5
 
         private const val CREATE_NOTE_TYPES = """
             CREATE TABLE note_types(
