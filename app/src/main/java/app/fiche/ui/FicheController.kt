@@ -34,7 +34,12 @@ import app.fiche.render.RenderOptions
 import app.fiche.srs.FsrsScheduler
 import app.fiche.srs.IntervalPreview
 import app.fiche.srs.Rating
+import app.fiche.i18n.AllStrings
+import app.fiche.i18n.AppLanguage
+import app.fiche.i18n.FicheStrings
 import app.fiche.ui.theme.CustomFontUi
+import app.fiche.ui.theme.ThemeAccent
+import java.util.Locale
 import app.fiche.ui.theme.FontScope
 import app.fiche.ui.theme.loadCustomFontFamily
 import app.fiche.update.ReleaseInfo
@@ -52,17 +57,17 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class ThemeMode(val label: String) {
-    SYSTEM("跟随系统"),
-    LIGHT("浅色"),
-    DARK("深色"),
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
 }
 
 /** Root destinations of the bottom navigation bar. */
-enum class AppTab(val label: String) {
-    DECKS("卡组"),
-    STATS("统计"),
-    SETTINGS("设置"),
+enum class AppTab {
+    DECKS,
+    STATS,
+    SETTINGS,
 }
 
 sealed interface Screen {
@@ -192,6 +197,14 @@ class FicheController(private val appContext: Context) {
 
     var themeMode by mutableStateOf(ThemeMode.SYSTEM)
         private set
+    var lightAccent by mutableStateOf(ThemeAccent.INDIGO)
+        private set
+    var darkAccent by mutableStateOf(ThemeAccent.INDIGO)
+        private set
+    var language by mutableStateOf<AppLanguage?>(null)
+        private set
+    var strings by mutableStateOf(AllStrings.forChoice(null, Locale.getDefault().language))
+        private set
     var customIntervals by mutableStateOf(CustomIntervals())
         private set
     var customFont by mutableStateOf<CustomFontUi?>(null)
@@ -265,23 +278,38 @@ class FicheController(private val appContext: Context) {
                     ui = store.getSetting(KEY_FONT_UI) != "0",
                     cards = store.getSetting(KEY_FONT_CARDS) != "0",
                 )
+                val lightAccent = runCatching {
+                    ThemeAccent.valueOf(store.getSetting(KEY_LIGHT_ACCENT).orEmpty())
+                }.getOrDefault(ThemeAccent.INDIGO)
+                val darkAccent = runCatching {
+                    ThemeAccent.valueOf(store.getSetting(KEY_DARK_ACCENT).orEmpty())
+                }.getOrDefault(ThemeAccent.INDIGO)
+                val language = AppLanguage.fromTag(store.getSetting(KEY_LANGUAGE))
                 val (font, fontFallback) = loadStoredFont()
-                LoadedState(mode, expanded, expandedVolumes, aliases, intervals, font, fontScope, fontFallback)
+                LoadedState(mode, lightAccent, darkAccent, language, expanded, expandedVolumes, aliases, intervals, font, fontScope, fontFallback)
             }
             themeMode = loaded.mode
+            lightAccent = loaded.lightAccent
+            darkAccent = loaded.darkAccent
+            language = loaded.language
+            strings = AllStrings.forChoice(loaded.language, Locale.getDefault().language)
+            Updater.texts = strings
             expandedHomePackages = loaded.expanded
             expandedHomeVolumes = loaded.expandedVolumes
             packageAliases = loaded.aliases
             customIntervals = loaded.intervals
             customFont = loaded.font
             fontScope = loaded.fontScope
-            if (loaded.fontFallback) notice = "字体文件无法读取，已回退为系统默认字体"
+            if (loaded.fontFallback) notice = strings.fontFallbackOnStart
             refreshHome()
         }
     }
 
     private data class LoadedState(
         val mode: ThemeMode,
+        val lightAccent: ThemeAccent,
+        val darkAccent: ThemeAccent,
+        val language: AppLanguage?,
         val expanded: Set<String>,
         val expandedVolumes: Set<String>,
         val aliases: Map<String, String>,
@@ -357,7 +385,7 @@ class FicheController(private val appContext: Context) {
             }
             stats = result.fold(
                 onSuccess = { StatsUi(loading = false, stats = it) },
-                onFailure = { StatsUi(loading = false, error = it.message ?: "读取统计失败") },
+                onFailure = { StatsUi(loading = false, error = strings.statsLoadFailed(it.message ?: strings.unknownError)) },
             )
         }
     }
@@ -389,7 +417,7 @@ class FicheController(private val appContext: Context) {
                 result.focusDeckId?.let { applyHomeFocus(it) }
             }.onFailure { error ->
                 home = HomeUi(loading = false)
-                notice = "读取数据失败：${error.message}"
+                notice = strings.loadFailed(error.message ?: strings.unknownError)
             }
         }
     }
@@ -468,8 +496,8 @@ class FicheController(private val appContext: Context) {
                 } else {
                     packageAliases + (canonicalName to alias)
                 }
-                notice = if (alias == null) "已恢复卡包原名「$canonicalName」" else "已重命名为「$alias」"
-            }.onFailure { notice = "重命名失败：${it.message}" }
+                notice = if (alias == null) strings.restoredNameNotice(canonicalName) else strings.renamedNotice(alias)
+            }.onFailure { notice = strings.renameFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -494,7 +522,7 @@ class FicheController(private val appContext: Context) {
                     cards = cards, shownAtMs = System.currentTimeMillis(), options = options,
                 )
             }.onFailure { error ->
-                study = StudyUi(deckId, deckName, loading = false, error = error.message ?: "读取卡片失败")
+                study = StudyUi(deckId, deckName, loading = false, error = error.message ?: strings.cardLoadFailed)
             }
         }
     }
@@ -528,7 +556,7 @@ class FicheController(private val appContext: Context) {
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) { store.recordReview(card.cardId, outcome.card, outcome.log) }
-            }.onFailure { notice = "保存复习记录失败：${it.message}" }
+            }.onFailure { notice = strings.saveReviewFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -536,20 +564,20 @@ class FicheController(private val appContext: Context) {
 
     fun startImportFromUri(uri: Uri) {
         navigate(Screen.Import)
-        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "import.apkg"
+        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: strings.importFallbackDeckName
         importState = ImportUi(stage = ImportUi.Stage.COPYING, fileName = displayName)
         scope.launch {
             val cacheFile = File(appContext.cacheDir, "import-${System.currentTimeMillis()}.apkg")
             val opened = runCatching {
                 withContext(Dispatchers.IO) {
-                    val input = appContext.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
+                    val input = appContext.contentResolver.openInputStream(uri) ?: error(strings.cannotReadFile)
                     input.use { source -> cacheFile.outputStream().use { source.copyTo(it) } }
                 }
             }
             if (opened.isFailure) {
                 importState = ImportUi(
                     stage = ImportUi.Stage.ERROR, fileName = displayName,
-                    error = opened.exceptionOrNull()?.message ?: "读取文件失败",
+                    error = opened.exceptionOrNull()?.message ?: strings.readFileFailed,
                 )
                 return@launch
             }
@@ -574,7 +602,7 @@ class FicheController(private val appContext: Context) {
                 importState = ImportUi(
                     stage = ImportUi.Stage.ERROR,
                     fileName = displayName,
-                    error = error.message ?: "解析失败：不是有效的 .apkg 文件",
+                    error = strings.parseFailed(error.message),
                 )
             }
         }
@@ -595,7 +623,7 @@ class FicheController(private val appContext: Context) {
                 importState = importState.copy(stage = ImportUi.Stage.DONE, result = result)
                 refreshHome()
             }.onFailure { error ->
-                importState = importState.copy(stage = ImportUi.Stage.ERROR, error = error.message ?: "写入数据库失败")
+                importState = importState.copy(stage = ImportUi.Stage.ERROR, error = error.message ?: strings.writeDbFailed)
             }
         }
     }
@@ -659,7 +687,7 @@ class FicheController(private val appContext: Context) {
         scope.launch {
             val notes = runCatching { withContext(Dispatchers.IO) { store.notesInDeck(deckId) } }.getOrNull()
             if (notes == null) {
-                notice = "读取这个牌组的笔记失败"
+                notice = strings.browseDeckNotesFailed
                 browse = browse.copy(
                     expandedDecks = browse.expandedDecks - deckId,
                     loadingDecks = browse.loadingDecks - deckId,
@@ -693,10 +721,10 @@ class FicheController(private val appContext: Context) {
                         note = note,
                         cards = store.cardsOfNote(noteId),
                         options = options,
-                        error = if (note == null) "这条笔记已经不存在了" else null,
+                        error = if (note == null) strings.noteMissing else null,
                     )
                 }
-            }.getOrElse { NoteDetailUi(noteId = noteId, loading = false, error = it.message ?: "读取失败") }
+            }.getOrElse { NoteDetailUi(noteId = noteId, loading = false, error = it.message ?: strings.cardDetailReadFailed) }
             if (noteDetail?.noteId == noteId) noteDetail = ui
         }
     }
@@ -720,7 +748,7 @@ class FicheController(private val appContext: Context) {
                         noteTypes = store.noteTypes(packageName),
                     )
                 }
-            }.getOrElse { PackageSettingsUi(packageName, loading = false, error = it.message ?: "读取设置失败") }
+            }.getOrElse { PackageSettingsUi(packageName, loading = false, error = it.message ?: strings.settingsLoadFailed) }
             if (packageSettings?.packageName == packageName) packageSettings = ui
         }
     }
@@ -732,7 +760,7 @@ class FicheController(private val appContext: Context) {
         if (next.frontKeys.isEmpty()) next = next.copy(frontKeys = ui.config.frontKeys)
         if (next.backKeys.isEmpty()) next = next.copy(backKeys = ui.config.backKeys)
         if (next == ui.config) {
-            notice = "卡面和答案至少各保留一个字段"
+            notice = strings.facesNeedOneField
             return
         }
         packageSettings = ui.copy(config = next)
@@ -740,7 +768,7 @@ class FicheController(private val appContext: Context) {
         scope.launch {
             runCatching {
                 withContext(Dispatchers.IO) { store.savePackageConfig(pkg, next) }
-            }.onFailure { notice = "保存设置失败：${it.message}" }
+            }.onFailure { notice = strings.saveSettingsFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -811,9 +839,9 @@ class FicheController(private val appContext: Context) {
                     rewritten
                 }
             }.onSuccess { count ->
-                notice = "已更新字段映射，重写 $count 条笔记"
+                notice = strings.mappingApplied(count)
                 reloadPackageSettings(pkg)
-            }.onFailure { notice = "应用字段映射失败：${it.message}" }
+            }.onFailure { notice = strings.applyMappingFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -856,10 +884,10 @@ class FicheController(private val appContext: Context) {
                 expandedHomeVolumes = expandedHomeVolumes.filterNotTo(HashSet()) { it.startsWith("$packageName::") }
                 packageAliases = packageAliases - packageName
                 packageSettings = null
-                notice = "已删除卡包「$displayName」"
+                notice = strings.packageDeleted(displayName)
                 back()
                 refreshHome()
-            }.onFailure { notice = "删除卡包失败：${it.message}" }
+            }.onFailure { notice = strings.deletePackageFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -880,12 +908,12 @@ class FicheController(private val appContext: Context) {
             }
             result.onSuccess { count ->
                 notice = if (count == 0) {
-                    "「${leafName(deckName)}」没有可标记的卡片"
+                    strings.markedMasteredNone(leafName(deckName))
                 } else {
-                    "已将「${leafName(deckName)}」的 $count 张卡片标为已学会"
+                    strings.markedMastered(count, leafName(deckName))
                 }
                 refreshHome()
-            }.onFailure { notice = "操作失败：${it.message}" }
+            }.onFailure { notice = strings.bulkActionFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -896,9 +924,9 @@ class FicheController(private val appContext: Context) {
                 withContext(Dispatchers.IO) { store.resetDeck(deckId, System.currentTimeMillis()) }
             }
             result.onSuccess { count ->
-                notice = "已重置「${leafName(deckName)}」的 $count 张卡片进度"
+                notice = strings.resetProgress(count, leafName(deckName))
                 refreshHome()
-            }.onFailure { notice = "重置失败：${it.message}" }
+            }.onFailure { notice = strings.resetDeckFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -909,6 +937,23 @@ class FicheController(private val appContext: Context) {
     fun chooseTheme(mode: ThemeMode) {
         themeMode = mode
         scope.launch { withContext(Dispatchers.IO) { store.setSetting(KEY_THEME, mode.name) } }
+    }
+
+    fun chooseLightAccent(accent: ThemeAccent) {
+        lightAccent = accent
+        scope.launch { withContext(Dispatchers.IO) { store.setSetting(KEY_LIGHT_ACCENT, accent.name) } }
+    }
+
+    fun chooseDarkAccent(accent: ThemeAccent) {
+        darkAccent = accent
+        scope.launch { withContext(Dispatchers.IO) { store.setSetting(KEY_DARK_ACCENT, accent.name) } }
+    }
+
+    fun chooseLanguage(language: AppLanguage?) {
+        this.language = language
+        strings = AllStrings.forChoice(language, Locale.getDefault().language)
+        Updater.texts = strings
+        scope.launch { withContext(Dispatchers.IO) { store.setSetting(KEY_LANGUAGE, language?.tag.orEmpty()) } }
     }
 
     // ------------------------------------------------------------------ custom font
@@ -935,13 +980,13 @@ class FicheController(private val appContext: Context) {
      * custom font and fall back to the system default font.
      */
     fun importCustomFont(uri: Uri) {
-        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "自定义字体"
+        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: strings.defaultFontName
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     fontsDir.mkdirs()
                     val pending = File(fontsDir, "pending_font")
-                    val input = appContext.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
+                    val input = appContext.contentResolver.openInputStream(uri) ?: error(strings.cannotReadFile)
                     input.use { src ->
                         pending.outputStream().use { out ->
                             val buffer = ByteArray(64 * 1024)
@@ -950,7 +995,7 @@ class FicheController(private val appContext: Context) {
                                 val n = src.read(buffer)
                                 if (n < 0) break
                                 total += n
-                                if (total > MAX_FONT_BYTES) error("字体文件超过 32 MB")
+                                if (total > MAX_FONT_BYTES) error(strings.fontTooLarge)
                                 out.write(buffer, 0, n)
                             }
                         }
@@ -958,7 +1003,7 @@ class FicheController(private val appContext: Context) {
                     val family = loadCustomFontFamily(pending)
                     if (family == null) {
                         pending.delete()
-                        error("字体文件无法解析")
+                        error(strings.fontUnparsable)
                     }
                     val target = customFontFile
                     target.delete()
@@ -972,7 +1017,7 @@ class FicheController(private val appContext: Context) {
             }
             result.onSuccess { font ->
                 customFont = font
-                notice = "已应用字体「${font.name}」"
+                notice = strings.appliedFontNotice(font.name)
             }.onFailure { error ->
                 // Any failure falls back to the system default font.
                 withContext(Dispatchers.IO) {
@@ -981,8 +1026,8 @@ class FicheController(private val appContext: Context) {
                     runCatching { store.setSetting(KEY_FONT, "") }
                 }
                 customFont = null
-                val reason = error.message?.takeIf { it.isNotBlank() } ?: "无法读取文件"
-                notice = "字体无法使用（$reason），已回退为系统默认字体"
+                val reason = error.message?.takeIf { it.isNotBlank() } ?: strings.cannotReadFile
+                notice = strings.fontUnusableNotice(reason)
             }
         }
     }
@@ -994,7 +1039,7 @@ class FicheController(private val appContext: Context) {
                 runCatching { store.setSetting(KEY_FONT, "") }
             }
             customFont = null
-            notice = "已恢复系统默认字体"
+            notice = strings.fontRestored
         }
     }
 
@@ -1030,12 +1075,12 @@ class FicheController(private val appContext: Context) {
     }
 
     fun exportBackup(uri: Uri) {
-        backupMessage = "正在打包数据库与媒体…"
+        backupMessage = strings.packagingBackup
         scope.launch {
             val result = runCatching { withContext(Dispatchers.IO) { writeBackup(uri) } }
             backupMessage = result.fold(
-                onSuccess = { files -> "已导出备份（$files 个文件）" },
-                onFailure = { error -> "导出失败：${error.message}" },
+                onSuccess = { files -> strings.backupExported(files) },
+                onFailure = { error -> strings.exportFailed(error.message ?: strings.unknownError) },
             )
         }
     }
@@ -1044,7 +1089,7 @@ class FicheController(private val appContext: Context) {
         val snapshot = File(appContext.cacheDir, "backup-${System.currentTimeMillis()}.sqlite")
         try {
             helper.writableDatabase.execSQL("VACUUM INTO '${snapshot.absolutePath.replace("'", "''")}'")
-            val raw = appContext.contentResolver.openOutputStream(uri) ?: error("无法写入所选位置")
+            val raw = appContext.contentResolver.openOutputStream(uri) ?: error(strings.cannotWriteLocation)
             raw.use { out ->
                 ZipOutputStream(BufferedOutputStream(out)).use { zip ->
                     fun put(name: String, file: File) {
@@ -1076,7 +1121,7 @@ class FicheController(private val appContext: Context) {
             }.onSuccess {
                 stats = StatsUi()
                 refreshHome()
-            }.onFailure { notice = "清空失败：${it.message}" }
+            }.onFailure { notice = strings.wipeFailed(it.message ?: strings.unknownError) }
         }
     }
 
@@ -1119,7 +1164,7 @@ class FicheController(private val appContext: Context) {
                     )
                 },
                 onFailure = { error ->
-                    update.copy(checking = false, checked = true, error = error.message ?: "检查更新失败")
+                    update.copy(checking = false, checked = true, error = error.message ?: strings.checkUpdatesFailed)
                 },
             )
         }
@@ -1165,7 +1210,7 @@ class FicheController(private val appContext: Context) {
                     downloadError = null,
                 )
             }.onFailure { error ->
-                update = update.copy(downloading = false, downloadError = error.message ?: "下载失败")
+                update = update.copy(downloading = false, downloadError = error.message ?: strings.downloadFailed)
             }
         }
     }
@@ -1179,8 +1224,8 @@ class FicheController(private val appContext: Context) {
                 Uri.parse("package:${appContext.packageName}"),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { appContext.startActivity(settings) }
-                .onFailure { notice = "无法打开安装权限设置：${it.message}" }
-            notice = "请允许 Fiche 安装未知应用，返回后再点「安装更新」"
+                .onFailure { notice = strings.installPermissionSettingsFailed(it.message ?: strings.unknownError) }
+            notice = strings.allowInstallUnknownApps
             return
         }
         runCatching {
@@ -1189,7 +1234,7 @@ class FicheController(private val appContext: Context) {
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             appContext.startActivity(intent)
-        }.onFailure { notice = "无法启动系统安装器：${it.message}" }
+        }.onFailure { notice = strings.installerLaunchFailed(it.message ?: strings.unknownError) }
     }
 
     // ------------------------------------------------------------------ helpers
@@ -1209,6 +1254,9 @@ class FicheController(private val appContext: Context) {
 
     private companion object {
         const val KEY_THEME = "theme_mode"
+        const val KEY_LIGHT_ACCENT = "accent_light"
+        const val KEY_DARK_ACCENT = "accent_dark"
+        const val KEY_LANGUAGE = "language"
         const val KEY_HOME_EXPANDED = "home_expanded"
         const val KEY_HOME_EXPANDED_VOLUMES = "home_expanded_volumes"
         const val KEY_INTERVALS = "custom_intervals"

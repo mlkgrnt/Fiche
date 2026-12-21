@@ -20,6 +20,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.fiche.i18n.LocalStrings
 import app.fiche.ui.theme.FicheTheme
 import kotlinx.coroutines.delay
 
@@ -56,11 +58,14 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
         ThemeMode.DARK -> true
     }
     val font = controller.customFont
+    val accent = if (dark) controller.darkAccent else controller.lightAccent
     FicheTheme(
         darkTheme = dark,
+        accent = accent,
         uiFontFamily = font?.takeIf { controller.fontScope.ui }?.family,
         cardFontFamily = font?.takeIf { controller.fontScope.cards }?.family,
     ) {
+        CompositionLocalProvider(LocalStrings provides controller.strings) {
         Box(Modifier.fillMaxSize()) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 Column(Modifier.fillMaxSize()) {
@@ -127,12 +132,14 @@ fun FicheApp(initialUri: Uri? = null, onUriConsumed: () -> Unit = {}) {
                 }
             }
         }
+        }
     }
 }
 
 @Composable
 private fun FicheNavBar(current: AppTab, onSelect: (AppTab) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val s = LocalStrings.current
     NavigationBar(containerColor = colors.surfaceContainer, tonalElevation = 0.dp) {
         for (tab in AppTab.entries) {
             NavigationBarItem(
@@ -148,7 +155,15 @@ private fun FicheNavBar(current: AppTab, onSelect: (AppTab) -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                     )
                 },
-                label = { Text(tab.label) },
+                label = {
+                    Text(
+                        when (tab) {
+                            AppTab.DECKS -> s.navDecks
+                            AppTab.STATS -> s.navStats
+                            AppTab.SETTINGS -> s.navSettings
+                        }
+                    )
+                },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = colors.primary,
                     selectedTextColor = colors.primary,

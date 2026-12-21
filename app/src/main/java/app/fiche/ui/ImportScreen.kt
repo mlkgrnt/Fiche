@@ -46,6 +46,10 @@ import app.fiche.render.AnkiHtml
 import app.fiche.render.CardLayout
 import app.fiche.render.FieldMapping
 import app.fiche.render.FieldRole
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
+
+private val s: FicheStrings @Composable get() = LocalStrings.current
 
 @Composable
 fun ImportScreen(controller: FicheController) {
@@ -60,11 +64,11 @@ fun ImportScreen(controller: FicheController) {
     ) {
         when (state.stage) {
             ImportUi.Stage.IDLE -> Unit
-            ImportUi.Stage.COPYING -> LoadingPane("正在读取文件…", state.fileName ?: "")
-            ImportUi.Stage.PARSING -> LoadingPane("正在解析 ${state.fileName ?: "牌组"}…", "解压数据库、读取笔记类型与媒体清单")
-            ImportUi.Stage.COMMITTING -> LoadingPane("正在写入牌组…", "保存笔记、卡片与媒体文件")
+            ImportUi.Stage.COPYING -> LoadingPane(s.copyingFile, state.fileName ?: "")
+            ImportUi.Stage.PARSING -> LoadingPane(s.parsingFile(state.fileName ?: s.navDecks), s.parsingSubtitle)
+            ImportUi.Stage.COMMITTING -> LoadingPane(s.committing, s.committingSubtitle)
             ImportUi.Stage.ERROR -> ErrorPane(
-                message = state.error ?: "未知错误",
+                message = state.error ?: s.unknownError,
                 onBack = { controller.cancelImport() },
             )
             ImportUi.Stage.READY -> {
@@ -105,11 +109,11 @@ private fun ErrorPane(message: String, onBack: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("导入失败", style = MaterialTheme.typography.headlineMedium, color = colors.onBackground)
+        Text(s.importFailed, style = MaterialTheme.typography.headlineMedium, color = colors.onBackground)
         Spacer(Modifier.height(10.dp))
         Text(message, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onBack, shape = RoundedCornerShape(14.dp)) { Text("返回") }
+        Button(onClick = onBack, shape = RoundedCornerShape(14.dp)) { Text(s.back) }
     }
 }
 
@@ -125,9 +129,9 @@ private fun ReadyPane(
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller.cancelImport() }) { Text("‹ 取消") }
+            TextButton(onClick = { controller.cancelImport() }) { Text(s.cancel) }
             Text(
-                text = "导入预览",
+                text = s.importPreviewTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
@@ -143,7 +147,7 @@ private fun ReadyPane(
             item { SummaryCard(preview) }
             item {
                 Text(
-                    text = "笔记类型与版式 · 导入后可在卡包设置里调整版式与字段",
+                    text = s.importPreviewSection,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.primary,
                     modifier = Modifier.padding(top = 8.dp),
@@ -156,7 +160,7 @@ private fun ReadyPane(
             if (preview.deckNames.isNotEmpty()) {
                 item {
                     Text(
-                        text = "牌组：${preview.deckNames.joinToString("  /  ")}",
+                        text = s.importPreviewDecks(preview.deckNames.joinToString("  /  ")),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                         modifier = Modifier.padding(top = 6.dp),
@@ -171,7 +175,7 @@ private fun ReadyPane(
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Text(
-                    text = "导入 ${preview.noteCount} 条笔记 · ${preview.cardCount} 张卡片",
+                    text = s.importCommitButton(preview.noteCount, preview.cardCount),
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -193,13 +197,13 @@ private fun SummaryCard(preview: ImportPreview) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "笔记 ${preview.noteCount} · 卡片 ${preview.cardCount} · 媒体 ${preview.mediaCount}（${formatBytes(preview.mediaBytes)}）",
+                text = s.importSummary(preview.noteCount, preview.cardCount, preview.mediaCount, formatBytes(preview.mediaBytes)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = "包格式：${packageLabel(preview)}",
+                text = s.importPackageFormat(packageLabel(preview)),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.outline,
             )
@@ -210,6 +214,7 @@ private fun SummaryCard(preview: ImportPreview) {
 @Composable
 private fun NoteTypeCard(noteType: NoteTypePreview, mapping: FieldMapping) {
     val colors = MaterialTheme.colorScheme
+    val strings = s
     Surface(
         color = colors.surfaceContainer,
         shape = RoundedCornerShape(16.dp),
@@ -220,16 +225,16 @@ private fun NoteTypeCard(noteType: NoteTypePreview, mapping: FieldMapping) {
                 Column(Modifier.weight(1f)) {
                     Text(noteType.name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                     Text(
-                        text = "${noteType.fields.size} 个字段 · ${noteType.noteCount} 条笔记" + if (noteType.isCloze) " · 填空" else "",
+                        text = s.noteTypeStats(noteType.fields.size, noteType.noteCount, noteType.isCloze),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
                 }
-                Text(mapping.layout.label, style = MaterialTheme.typography.titleSmall, color = colors.primary)
+                Text(s.layoutLabel(mapping.layout), style = MaterialTheme.typography.titleSmall, color = colors.primary)
             }
             Spacer(Modifier.height(7.dp))
             Text(
-                text = mapping.fields.indices.joinToString("   ") { i -> "${mapping.fields[i]}→${mapping.displayLabel(i)}" },
+                text = mapping.fields.indices.joinToString("   ") { i -> "${mapping.fields[i]}→${mapping.customAt(i)?.label?.trim()?.ifBlank { mapping.rawName(i) } ?: mapping.roleAt(i)?.let { r -> strings.roleLabel(r) } ?: mapping.rawName(i)}" },
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
                 maxLines = 4,
@@ -238,14 +243,14 @@ private fun NoteTypeCard(noteType: NoteTypePreview, mapping: FieldMapping) {
             if (noteType.reusedMapping) {
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    text = "沿用这个卡包已保存的字段映射（原始字段没有变化）",
+                    text = s.reusedMappingHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.primary,
                 )
             } else if (mapping.customFields.isNotEmpty()) {
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    text = "未匹配内置分类的 ${mapping.customFields.size} 个字段已自动建为自定义字段",
+                    text = s.customFieldsAutoHint(mapping.customFields.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.outline,
                 )
@@ -261,22 +266,22 @@ private fun DonePane(result: ImportResult, onDone: () -> Unit) {
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("导入完成", style = MaterialTheme.typography.headlineMedium, color = colors.onBackground)
+        Text(s.importDoneTitle, style = MaterialTheme.typography.headlineMedium, color = colors.onBackground)
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "牌组已经收进本机，按 FSRS-6 开始排程。",
+            text = s.importDoneBody,
             style = MaterialTheme.typography.bodyMedium,
             color = colors.onSurfaceVariant,
         )
         Spacer(Modifier.height(20.dp))
         Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
-                StatRow("新增笔记", result.notesAdded)
-                StatRow("更新笔记", result.notesUpdated)
-                StatRow("新增卡片", result.cardsAdded)
-                StatRow("跳过已有卡片", result.cardsSkipped)
-                StatRow("写入媒体", result.mediaWritten)
-                StatRow("涉及牌组", result.decksTouched)
+                StatRow(s.statNotesAdded, result.notesAdded)
+                StatRow(s.statNotesUpdated, result.notesUpdated)
+                StatRow(s.statCardsAdded, result.cardsAdded)
+                StatRow(s.statCardsSkipped, result.cardsSkipped)
+                StatRow(s.statMediaWritten, result.mediaWritten)
+                StatRow(s.statDecksTouched, result.decksTouched)
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -285,7 +290,7 @@ private fun DonePane(result: ImportResult, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(16.dp),
         ) {
-            Text("回到牌组", style = MaterialTheme.typography.titleMedium)
+            Text(s.backToDecks, style = MaterialTheme.typography.titleMedium)
         }
     }
 }
@@ -308,8 +313,9 @@ private fun formatBytes(bytes: Long): String = when {
     else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
 }
 
+@Composable
 private fun packageLabel(preview: ImportPreview): String = when (preview.metaVersion) {
-    3 -> "现代官方导出 · zstd · schema ${preview.schemaVersion}"
-    2 -> "旧版官方导出 · schema ${preview.schemaVersion}"
-    else -> "第三方 / 旧版导出 · schema ${preview.schemaVersion}"
+    3 -> s.packageLabelModern(preview.schemaVersion)
+    2 -> s.packageLabelLegacy(preview.schemaVersion)
+    else -> s.packageLabelThirdParty(preview.schemaVersion)
 }

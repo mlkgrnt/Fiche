@@ -34,6 +34,10 @@ import app.fiche.data.DeckSummary
 import app.fiche.data.NoteRow
 import app.fiche.data.groupByPackage
 import app.fiche.render.AnkiHtml
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
+
+private val s: FicheStrings @Composable get() = LocalStrings.current
 
 @Composable
 fun BrowseScreen(controller: FicheController) {
@@ -51,9 +55,9 @@ fun BrowseScreen(controller: FicheController) {
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller.back() }) { Text("‹ 返回") }
+            TextButton(onClick = { controller.back() }) { Text(s.back) }
             Text(
-                text = "卡片库",
+                text = s.cardLibrary,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
@@ -65,7 +69,7 @@ fun BrowseScreen(controller: FicheController) {
             value = ui.query,
             onValueChange = { controller.setBrowseQuery(it) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            placeholder = { Text("搜索词条、释义、例句、标签…") },
+            placeholder = { Text(s.searchPlaceholder) },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             textStyle = MaterialTheme.typography.bodyMedium,
@@ -81,7 +85,7 @@ fun BrowseScreen(controller: FicheController) {
 @Composable
 private fun ColumnScope.SearchResults(controller: FicheController, ui: BrowseUi, colors: androidx.compose.material3.ColorScheme) {
     Text(
-        text = "${ui.searchResults.size} 条匹配笔记",
+        text = s.matchCount(ui.searchResults.size),
         style = MaterialTheme.typography.bodySmall,
         color = colors.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -92,7 +96,7 @@ private fun ColumnScope.SearchResults(controller: FicheController, ui: BrowseUi,
         }
 
         ui.searchResults.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Text("没有匹配的笔记", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text(s.noMatchedNotes, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
 
         else -> LazyColumn(
@@ -120,7 +124,7 @@ private fun ColumnScope.DeckBrowser(
         }
 
         ui.decks.isEmpty() -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            Text("还没有牌组", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+            Text(s.browseEmptyDecks, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
 
         else -> LazyColumn(
@@ -134,7 +138,7 @@ private fun ColumnScope.DeckBrowser(
                 if (multiDeck) {
                     item(key = "pkg-${group.name}") {
                         Text(
-                            text = "${aliases[group.name] ?: group.name} · ${decks.size} 个牌组",
+                            text = s.browsePackageHeading(aliases[group.name] ?: group.name, decks.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.primary,
                             modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
@@ -160,7 +164,7 @@ private fun ColumnScope.DeckBrowser(
                         if (loadingDeck || notes == null) {
                             item(key = "deck-loading-${deck.id}") {
                                 Text(
-                                    text = "读取中…",
+                                    text = s.loadingLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
@@ -169,7 +173,7 @@ private fun ColumnScope.DeckBrowser(
                         } else if (notes.isEmpty()) {
                             item(key = "deck-empty-${deck.id}") {
                                 Text(
-                                    text = "这个牌组里还没有笔记",
+                                    text = s.deckHasNoNotes,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                     modifier = Modifier.padding(start = 16.dp, top = 2.dp, bottom = 4.dp),
@@ -234,11 +238,7 @@ private fun DeckFolderRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = buildString {
-                        append("${deck.total} 张卡片")
-                        if (count != null) append(" · $count 条笔记")
-                        append(" · 待学 ${deck.due}")
-                    },
+                    text = s.browseDeckStats(deck.total, count, deck.due),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -259,7 +259,7 @@ private fun NoteRowCard(note: NoteRow, modifier: Modifier = Modifier, onClick: (
     val c = note.content
     val title = AnkiHtml.plainText(c.word).ifBlank { AnkiHtml.plainText(c.definition) }
         .ifBlank { c.extras.firstOrNull()?.let { AnkiHtml.plainText(it.value) }.orEmpty() }
-        .ifBlank { "（空）" }
+        .ifBlank { s.emptyContent }
     val subtitle = AnkiHtml.plainText(c.definition)
     Surface(
         onClick = onClick,
@@ -287,7 +287,7 @@ private fun NoteRowCard(note: NoteRow, modifier: Modifier = Modifier, onClick: (
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${c.layout.label} · ${note.noteType}" +
+                text = "${s.layoutLabel(c.layout)} · ${note.noteType}" +
                     if (note.tags.isNotEmpty()) " · " + note.tags.joinToString(" ") { "#$it" } else "",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.outline,

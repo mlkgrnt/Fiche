@@ -1,7 +1,10 @@
 package app.fiche.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,16 +50,24 @@ import androidx.activity.result.contract.ActivityResultContracts
 import app.fiche.BuildConfig
 import app.fiche.R
 import app.fiche.data.groupByPackage
+import app.fiche.i18n.AppLanguage
 import app.fiche.srs.Rating
+import app.fiche.ui.theme.ThemeAccent
+import app.fiche.ui.theme.ThemePalette
 import app.fiche.update.Repo
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToLong
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
+
+private val s: FicheStrings @Composable get() = LocalStrings.current
 
 @Composable
 fun SettingsScreen(controller: FicheController) {
     val colors = MaterialTheme.colorScheme
+    val noBrowserText = s.noBrowser
     val home = controller.home
     val uriHandler = LocalUriHandler.current
     var confirmWipe by remember { mutableStateOf(false) }
@@ -78,7 +90,7 @@ fun SettingsScreen(controller: FicheController) {
         Column(Modifier.padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "设置",
+                text = s.settingsTitle,
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.onBackground,
             )
@@ -89,7 +101,7 @@ fun SettingsScreen(controller: FicheController) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { SectionLabel("外观") }
+            item { SectionLabel(s.sectionAppearance) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(vertical = 4.dp)) {
@@ -105,22 +117,75 @@ fun SettingsScreen(controller: FicheController) {
                                     selected = controller.themeMode == mode,
                                     onClick = { controller.chooseTheme(mode) },
                                 )
-                                Text(mode.label, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+                                Text(modeLabel(mode), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
                             }
                         }
+                        AccentPicker(
+                            title = s.lightAccentTitle,
+                            dark = false,
+                            selected = controller.lightAccent,
+                            onSelect = { controller.chooseLightAccent(it) },
+                        )
+                        AccentPicker(
+                            title = s.darkAccentTitle,
+                            dark = true,
+                            selected = controller.darkAccent,
+                            onSelect = { controller.chooseDarkAccent(it) },
+                        )
+                        Text(
+                            text = s.accentHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                        HorizontalDivider(
+                            color = colors.outlineVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                        Text(
+                            text = s.languageSection,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                        for (language in listOf<AppLanguage?>(null) + AppLanguage.entries) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { controller.chooseLanguage(language) }
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(
+                                    selected = controller.language == language,
+                                    onClick = { controller.chooseLanguage(language) },
+                                )
+                                Text(
+                                    text = language?.nativeName ?: s.languageFollowSystem,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = colors.onSurface,
+                                )
+                            }
+                        }
+                        Text(
+                            text = s.languageHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     }
                 }
             }
 
-            item { SectionLabel("字体") }
+            item { SectionLabel(s.sectionFont) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         val font = controller.customFont
-                        Text("自定义字体", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                        Text(s.customFontTitle, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = font?.let { "当前字体：${it.name}" } ?: "当前字体：系统默认",
+                            text = font?.let { s.currentFont(it.name) } ?: s.currentFontSystem,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -129,24 +194,24 @@ fun SettingsScreen(controller: FicheController) {
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 text = when {
-                                    scope.ui && scope.cards -> "已应用于：应用界面与卡片内容"
-                                    scope.ui -> "已应用于：仅应用界面"
-                                    scope.cards -> "已应用于：仅卡片内容"
-                                    else -> "尚未应用到界面或卡片"
+                                    scope.ui && scope.cards -> s.appliedBoth
+                                    scope.ui -> s.appliedUiOnly
+                                    scope.cards -> s.appliedCardsOnly
+                                    else -> s.appliedNone
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.primary,
                             )
                             Spacer(Modifier.height(8.dp))
                             FontScopeRow(
-                                title = "应用界面",
-                                subtitle = "标题、按钮、列表等应用界面文字",
+                                title = s.fontScopeUi,
+                                subtitle = s.fontScopeUiSub,
                                 checked = scope.ui,
                                 onChange = { controller.setFontUiEnabled(it) },
                             )
                             FontScopeRow(
-                                title = "卡片内容",
-                                subtitle = "学习时卡片正反面的正文",
+                                title = s.fontScopeCards,
+                                subtitle = s.fontScopeCardsSub,
                                 checked = scope.cards,
                                 onChange = { controller.setFontCardsEnabled(it) },
                             )
@@ -157,16 +222,16 @@ fun SettingsScreen(controller: FicheController) {
                                 onClick = { fontLauncher.launch(arrayOf("*/*")) },
                                 shape = RoundedCornerShape(14.dp),
                             ) {
-                                Text(if (font == null) "导入字体文件" else "更换字体")
+                                Text(if (font == null) s.importFontFile else s.changeFont)
                             }
                             if (font != null) {
                                 Spacer(Modifier.width(10.dp))
-                                TextButton(onClick = { controller.clearCustomFont() }) { Text("恢复默认字体") }
+                                TextButton(onClick = { controller.clearCustomFont() }) { Text(s.restoreDefaultFont) }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "支持 .ttf / .otf 字体文件，可分别选择用于应用界面或卡片内容；字体文件损坏或无法解析时会自动回退为系统默认字体。",
+                            text = s.fontHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.outline,
                         )
@@ -174,19 +239,15 @@ fun SettingsScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("评分间隔") }
+            item { SectionLabel(s.sectionIntervals) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("自定义评分间隔", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                                Text(s.customIntervalsTitle, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                                 Text(
-                                    text = if (controller.customIntervals.enabled) {
-                                        "已启用：重来 / 困难 / 良好 / 简单改用下面的固定间隔。"
-                                    } else {
-                                        "关闭时由 FSRS-6 按记忆稳定度计算四个按钮的间隔。"
-                                    },
+                                    text = if (controller.customIntervals.enabled) s.intervalsEnabledHint else s.intervalsDisabledHint,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -208,7 +269,7 @@ fun SettingsScreen(controller: FicheController) {
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "按下某个按钮后，卡片会在对应的固定时间后再次出现；稳定度与难度仍由 FSRS 更新，关掉开关即可恢复纯 FSRS 间隔。",
+                                text = s.intervalsFooter,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.outline,
                             )
@@ -217,27 +278,27 @@ fun SettingsScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("本机数据") }
+            item { SectionLabel(s.sectionLocalData) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) {
-                        StatLine("卡包", packageCount.toString())
-                        if (volumeCount > 0) StatLine("卡册", volumeCount.toString())
-                        StatLine("牌组", home.decks.size.toString())
-                        StatLine("笔记", home.notes.toString())
-                        StatLine("卡片", home.cards.toString())
-                        StatLine("今日已复习", home.reviewedToday.toString())
-                        StatLine("累计复习", home.totalReviews.toString())
+                        StatLine(s.labelPackages, packageCount.toString())
+                        if (volumeCount > 0) StatLine(s.labelVolumes, volumeCount.toString())
+                        StatLine(s.labelDecks, home.decks.size.toString())
+                        StatLine(s.labelNotes, home.notes.toString())
+                        StatLine(s.labelCards, home.cards.toString())
+                        StatLine(s.labelReviewedToday, home.reviewedToday.toString())
+                        StatLine(s.labelTotalReviews, home.totalReviews.toString())
                     }
                 }
             }
 
-            item { SectionLabel("备份") }
+            item { SectionLabel(s.sectionBackup) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            text = "把数据库和媒体文件打包成一个 .zip，存到你选择的位置。恢复功能还没做——先让数据留在自己手里。",
+                            text = s.backupBody,
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant,
                         )
@@ -248,7 +309,7 @@ fun SettingsScreen(controller: FicheController) {
                                 backupLauncher.launch("fiche-backup-$stamp.zip")
                             },
                             shape = RoundedCornerShape(14.dp),
-                        ) { Text("导出备份 .zip") }
+                        ) { Text(s.exportBackupButton) }
                         controller.backupMessage?.let { message ->
                             Spacer(Modifier.height(10.dp))
                             Text(message, style = MaterialTheme.typography.bodySmall, color = colors.primary)
@@ -257,7 +318,7 @@ fun SettingsScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("关于与更新") }
+            item { SectionLabel(s.sectionAbout) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
@@ -275,7 +336,7 @@ fun SettingsScreen(controller: FicheController) {
                                     color = colors.onSurface,
                                 )
                                 Text(
-                                    text = "本地优先的 Anki .apkg 闪卡应用：原生 Compose 排版、FSRS-6 排程；无账号、无广告，数据仅存本机。",
+                                    text = s.aboutBody,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -283,7 +344,7 @@ fun SettingsScreen(controller: FicheController) {
                         }
                         Spacer(Modifier.height(12.dp))
                         Text(
-                            text = "GitHub · ${Repo.URL}",
+                            text = s.githubLine(Repo.URL),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.primary,
                         )
@@ -295,24 +356,24 @@ fun SettingsScreen(controller: FicheController) {
                             Button(
                                 onClick = { controller.openUpdates() },
                                 shape = RoundedCornerShape(14.dp),
-                            ) { Text("下载与更新") }
+                            ) { Text(s.downloadAndUpdates) }
                             OutlinedButton(
                                 onClick = {
                                     runCatching { uriHandler.openUri(Repo.URL) }
-                                        .onFailure { controller.postNotice("没有可以打开链接的浏览器") }
+                                        .onFailure { controller.postNotice(noBrowserText) }
                                 },
                                 shape = RoundedCornerShape(14.dp),
-                            ) { Text("给Fiche点Star") }
+                            ) { Text(s.giveStar) }
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "点点Star谢谢喵 · 检查更新与下载 APK 都在这里",
+                            text = s.starCaption,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "GPL-3.0 · 仅检查更新、下载安装包或点击 Star 时访问 GitHub",
+                            text = s.licenseLine,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.outline,
                         )
@@ -320,20 +381,20 @@ fun SettingsScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("危险操作") }
+            item { SectionLabel(s.sectionDangerOperations) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("清空本机数据", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                        Text(s.wipeTitle, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "删除全部牌组、笔记、卡片、复习记录与媒体文件，主题、字体、评分间隔和包设置会保留。",
+                            text = s.wipeBody,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(8.dp))
                         TextButton(onClick = { confirmWipe = true }) {
-                            Text("清空全部数据", color = colors.error)
+                            Text(s.wipeButton, color = colors.error)
                         }
                     }
                 }
@@ -344,16 +405,16 @@ fun SettingsScreen(controller: FicheController) {
     if (confirmWipe) {
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
-            title = { Text("清空全部数据？", style = MaterialTheme.typography.headlineSmall) },
-            text = { Text("所有牌组、笔记、卡片、复习记录和媒体都会被删除，无法恢复。", style = MaterialTheme.typography.bodyMedium) },
+            title = { Text(s.wipeConfirmTitle, style = MaterialTheme.typography.headlineSmall) },
+            text = { Text(s.wipeConfirmBody, style = MaterialTheme.typography.bodyMedium) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmWipe = false
                     controller.wipeAllData()
-                }) { Text("清空", color = colors.error) }
+                }) { Text(s.wipeConfirm, color = colors.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmWipe = false }) { Text("取消") }
+                TextButton(onClick = { confirmWipe = false }) { Text(s.cancel) }
             },
         )
     }
@@ -407,7 +468,7 @@ private fun IntervalRow(rating: Rating, seconds: Long, onChange: (Long) -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = rating.label,
+            text = s.ratingLabel(rating),
             style = MaterialTheme.typography.titleSmall,
             color = accent,
             modifier = Modifier.width(42.dp),
@@ -436,7 +497,7 @@ private fun IntervalRow(rating: Rating, seconds: Long, onChange: (Long) -> Unit)
                         text = formatIn(seconds, option)
                     }
                 },
-                label = { Text(option.label) },
+                label = { Text(unitLabel(option)) },
                 modifier = Modifier.padding(start = 2.dp),
             )
         }
@@ -451,6 +512,74 @@ private fun SectionLabel(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(top = 8.dp, start = 4.dp),
     )
+}
+
+@Composable
+private fun modeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> s.themeFollowSystem
+    ThemeMode.LIGHT -> s.themeLight
+    ThemeMode.DARK -> s.themeDark
+}
+
+@Composable
+private fun unitLabel(unit: IntervalUnit): String = when (unit) {
+    IntervalUnit.MINUTE -> s.unitMinute
+    IntervalUnit.HOUR -> s.unitHour
+    IntervalUnit.DAY -> s.unitDay
+}
+
+@Composable
+private fun accentLabel(accent: ThemeAccent): String = when (accent) {
+    ThemeAccent.INDIGO -> s.accentIndigo
+    ThemeAccent.TEAL -> s.accentTeal
+    ThemeAccent.GREEN -> s.accentGreen
+    ThemeAccent.AMBER -> s.accentAmber
+    ThemeAccent.ROSE -> s.accentRose
+    ThemeAccent.VIOLET -> s.accentViolet
+    ThemeAccent.SKY -> s.accentSky
+}
+
+@Composable
+private fun AccentPicker(
+    title: String,
+    dark: Boolean,
+    selected: ThemeAccent,
+    onSelect: (ThemeAccent) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = colors.onSurface,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (accent in ThemeAccent.entries) {
+            val scheme = if (dark) ThemePalette.dark(accent) else ThemePalette.light(accent)
+            val isSelected = accent == selected
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    onClick = { onSelect(accent) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = scheme.primary,
+                    border = if (isSelected) BorderStroke(2.dp, colors.onSurface) else null,
+                    modifier = Modifier.size(40.dp),
+                ) {}
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = accentLabel(accent),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isSelected) colors.primary else colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
 }
 
 @Composable

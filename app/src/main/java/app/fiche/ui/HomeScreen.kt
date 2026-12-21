@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.fiche.BuildConfig
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 import app.fiche.R
 import app.fiche.data.DeckSummary
 import app.fiche.data.PackageGroup
@@ -65,6 +67,8 @@ import app.fiche.data.VolumeGroup
 import app.fiche.data.groupByPackage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private val s: FicheStrings @Composable get() = LocalStrings.current
 
 @Composable
 fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile: () -> Unit) {
@@ -144,7 +148,7 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
                     color = colors.onBackground,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { controller.openBrowse() }) { Text("卡片库") }
+                TextButton(onClick = { controller.openBrowse() }) { Text(s.cardLibrary) }
             }
             Spacer(Modifier.height(6.dp))
 
@@ -159,11 +163,7 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
 
                 else -> {
                     val volumeCount = packages.sumOf { it.volumes.size }
-                    val summary = buildString {
-                        append("${packages.size} 个卡包")
-                        if (volumeCount > 0) append(" · $volumeCount 个卡册")
-                        append(" · ${home.decks.size} 个牌组 · ${home.cards} 张卡片 · 今日已复习 ${home.reviewedToday} 张")
-                    }
+                    val summary = s.homeSummary(packages.size, volumeCount, home.decks.size, home.cards, home.reviewedToday)
                     Text(
                         text = summary,
                         style = MaterialTheme.typography.bodySmall,
@@ -182,7 +182,7 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
                                     deck = row.deck,
                                     title = aliases[row.group.name] ?: row.group.name,
                                     sublabel = null,
-                                    badge = if (row.deck.id == arrivalDeckId) "最新到期" else null,
+                                    badge = if (row.deck.id == arrivalDeckId) s.badgeNewestDue else null,
                                     prominent = true,
                                     onStudy = { controller.openStudy(row.deck.id, row.deck.name) },
                                     onSettings = { controller.openPackageSettings(row.group.name) },
@@ -208,7 +208,7 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
                                     deck = row.deck,
                                     title = row.deck.leafName,
                                     sublabel = row.deck.pathInVolume,
-                                    badge = if (row.deck.id == arrivalDeckId) "最新到期" else null,
+                                    badge = if (row.deck.id == arrivalDeckId) s.badgeNewestDue else null,
                                     prominent = false,
                                     modifier = if (row.inVolume) Modifier.padding(start = 12.dp) else Modifier,
                                     onStudy = { controller.openStudy(row.deck.id, row.deck.name) },
@@ -218,7 +218,7 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
                                 )
 
                                 HomeRow.Footer -> Text(
-                                    text = "v${BuildConfig.VERSION_NAME} · FSRS-6 · 数据仅存本机",
+                                    text = s.homeFooter(BuildConfig.VERSION_NAME),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.outline,
                                     modifier = Modifier.padding(top = 6.dp, bottom = 6.dp),
@@ -242,7 +242,7 @@ fun HomeScreen(controller: FicheController, listState: LazyListState, onPickFile
                 contentColor = colors.onPrimary,
                 shape = RoundedCornerShape(18.dp),
                 icon = { Text("＋", fontSize = 20.sp, fontWeight = FontWeight.Medium) },
-                text = { Text("导入 .apkg", fontWeight = FontWeight.Medium) },
+                text = { Text(s.importApkg, fontWeight = FontWeight.Medium) },
             )
         }
     }
@@ -324,16 +324,16 @@ private fun EmptyState(onPickFile: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(24.dp)) {
-            Text("还没有牌组", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+            Text(s.emptyDecksTitle, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "导入 Anki 导出的 .apkg 文件：Fiche 会解析笔记、卡片和媒体，用原生卡片重新排版，再用 FSRS-6 安排复习。",
+                text = s.emptyDecksBody,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
             Spacer(Modifier.height(18.dp))
             Button(onClick = onPickFile, shape = RoundedCornerShape(14.dp)) {
-                Text("选择 .apkg 文件")
+                Text(s.pickApkg)
             }
         }
     }
@@ -349,10 +349,7 @@ private fun PackageHeader(
     onSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val stats = buildString {
-        if (group.volumes.isNotEmpty()) append("${group.volumes.size} 个卡册 · ")
-        append("${group.allDecks.size} 个牌组 · 共 ${group.total} 张 · 新卡 ${group.newCards}")
-    }
+    val stats = s.packageStats(group.volumes.size, group.allDecks.size, group.total, group.newCards)
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = colors.surfaceContainerHigh,
@@ -396,7 +393,7 @@ private fun PackageHeader(
             TextButton(
                 onClick = onSettings,
                 modifier = Modifier.padding(end = 4.dp),
-            ) { Text("设置", color = colors.primary) }
+            ) { Text(s.settings, color = colors.primary) }
         }
     }
 }
@@ -424,7 +421,7 @@ private fun VolumeHeader(
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "卡册",
+                        text = s.labelVolumes,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.primary,
                     )
@@ -446,7 +443,7 @@ private fun VolumeHeader(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${volume.decks.size} 个牌组 · 共 ${volume.total} 张 · 新卡 ${volume.newCards}",
+                    text = s.volumeStats(volume.decks.size, volume.total, volume.newCards),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -553,7 +550,7 @@ private fun SwipeableDeckCard(
                 ) {
                     SwipeAction(
                         icon = "↻",
-                        label = "重置",
+                        label = s.swipeReset,
                         accent = warning,
                         container = resetContainer,
                         modifier = Modifier.width(actionWidth).fillMaxHeight(),
@@ -564,7 +561,7 @@ private fun SwipeableDeckCard(
                     )
                     SwipeAction(
                         icon = "✓",
-                        label = "已学会",
+                        label = s.swipeMastered,
                         accent = success,
                         container = masteredContainer,
                         modifier = Modifier.width(actionWidth).fillMaxHeight(),
@@ -625,30 +622,26 @@ private fun DeckActionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (mastered) "标为已学会？" else "重置这个牌组？",
+                text = if (mastered) s.masteredDialogTitle else s.resetDialogTitle,
                 style = MaterialTheme.typography.headlineSmall,
             )
         },
         text = {
             Text(
-                text = if (mastered) {
-                    "「$name」的 ${deck.total} 张卡片会全部按「简单」重新排期，之后按 FSRS 间隔复习；不写入复习记录，今日复习数不变。"
-                } else {
-                    "「$name」的 ${deck.total} 张卡片会回到新卡状态，复习进度、稳定度与复习次数清零，历史复习记录保留。"
-                },
+                text = if (mastered) s.masteredDialogBody(name, deck.total) else s.resetDialogBody(name, deck.total),
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
-                    text = if (mastered) "标为已学会" else "重置",
+                    text = if (mastered) s.confirmMastered else s.confirmReset,
                     color = if (mastered) successAccent() else MaterialTheme.colorScheme.error,
                 )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         },
     )
 }
@@ -703,7 +696,7 @@ private fun DeckCard(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "共 ${deck.total} 张 · 新卡 ${deck.newCards}",
+                    text = s.deckStats(deck.total, deck.newCards),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -711,7 +704,7 @@ private fun DeckCard(
             Spacer(Modifier.width(12.dp))
             DueBadge(due = deck.due)
             if (onSettings != null) {
-                TextButton(onClick = onSettings) { Text("设置", color = colors.primary) }
+                TextButton(onClick = onSettings) { Text(s.settings, color = colors.primary) }
             }
         }
     }
@@ -728,7 +721,7 @@ private fun DueBadge(due: Int) {
             color = if (active) colors.primary else colors.outline,
         )
         Text(
-            text = if (active) "待学" else "已清",
+            text = if (active) s.dueLabel else s.clearedLabel,
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
             color = if (active) colors.primary else colors.outline,
         )

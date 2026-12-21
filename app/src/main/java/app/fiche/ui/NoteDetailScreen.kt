@@ -34,17 +34,24 @@ import app.fiche.render.CardLayout
 import app.fiche.render.CardRender
 import app.fiche.render.CardRenderer
 import app.fiche.srs.CardState
+import app.fiche.render.RenderLabels
 import java.io.File
+import java.util.Locale
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 
 /**
  * Read-only preview of one note from the card library: every card rendered with the package's
  * current front/back options, plus its schedule state. No editing, deleting or resetting here —
  * the library only searches and browses.
  */
+private val s: FicheStrings @Composable get() = LocalStrings.current
+
 @Composable
 fun NoteDetailScreen(controller: FicheController) {
     val ui = controller.noteDetail ?: return
     val colors = MaterialTheme.colorScheme
+    val strings = s
     val note = ui.note
     val mediaDir = controller.mediaDir
 
@@ -58,9 +65,9 @@ fun NoteDetailScreen(controller: FicheController) {
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller.back() }) { Text("‹ 返回") }
+            TextButton(onClick = { controller.back() }) { Text(s.back) }
             Text(
-                text = "卡片详情",
+                text = s.noteDetailTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
@@ -79,9 +86,9 @@ fun NoteDetailScreen(controller: FicheController) {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(ui.error ?: "这条笔记不存在", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(ui.error ?: s.noteMissing, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = { controller.back() }) { Text("返回") }
+                Button(onClick = { controller.back() }) { Text(s.back) }
             }
 
             else -> LazyColumn(
@@ -92,7 +99,7 @@ fun NoteDetailScreen(controller: FicheController) {
                 item {
                     Column(Modifier.padding(horizontal = 4.dp)) {
                         Text(
-                            text = "只读预览 · ${note.noteType} · ${note.layout.label}",
+                            text = s.readOnlyHeader(note.noteType, s.layoutLabel(note.layout)),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -109,10 +116,11 @@ fun NoteDetailScreen(controller: FicheController) {
                 if (ui.cards.isEmpty()) {
                     item {
                         val render = remember(note.id, note.content, ui.options) {
+                            RenderLabels.roleLabel = { r -> strings.roleLabel(r) }
                             CardRenderer.render(note.content, -1, ui.options)
                         }
                         CardPreviewCard(
-                            title = "卡片",
+                            title = s.cardPreviewTitle,
                             stateText = null,
                             render = render,
                             mediaDir = mediaDir,
@@ -121,6 +129,7 @@ fun NoteDetailScreen(controller: FicheController) {
                 } else {
                     items(ui.cards, key = { it.id }) { card ->
                         val render = remember(card.id, note.id, note.content, ui.options) {
+                            RenderLabels.roleLabel = { r -> strings.roleLabel(r) }
                             CardRenderer.render(
                                 note.content,
                                 if (note.layout == CardLayout.CLOZE) card.ord else -1,
@@ -128,7 +137,7 @@ fun NoteDetailScreen(controller: FicheController) {
                             )
                         }
                         CardPreviewCard(
-                            title = if (note.layout == CardLayout.CLOZE) "填空 #${card.ord + 1}" else "卡片 ${card.ord + 1}",
+                            title = if (note.layout == CardLayout.CLOZE) s.clozeCardTitle(card.ord) else s.cardOrdTitle(card.ord),
                             stateText = cardStateText(card),
                             render = render,
                             mediaDir = mediaDir,
@@ -137,7 +146,7 @@ fun NoteDetailScreen(controller: FicheController) {
                 }
                 item {
                     Text(
-                        text = "卡片库只读：这里的卡片来自导入的 .apkg。要改内容或标签，请在编辑工具里修改后重新导入（会保留复习进度）。",
+                        text = s.noteDetailFooter,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.outline,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -168,16 +177,16 @@ private fun CardPreviewCard(
                 Text(stateText, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.height(14.dp))
-            Text("卡面", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+            Text(s.faceFront, style = MaterialTheme.typography.labelSmall, color = colors.primary)
             Spacer(Modifier.height(6.dp))
             BlocksView(render.front, mediaDir)
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = colors.outlineVariant)
             Spacer(Modifier.height(14.dp))
-            Text("答案", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+            Text(s.faceBack, style = MaterialTheme.typography.labelSmall, color = colors.primary)
             Spacer(Modifier.height(6.dp))
             if (render.back.isEmpty()) {
-                Text("（这一面没有更多内容）", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(s.noMoreOnThisSide, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             } else {
                 BlocksView(render.back, mediaDir)
             }
@@ -185,15 +194,15 @@ private fun CardPreviewCard(
     }
 }
 
+@Composable
 private fun cardStateText(card: CardRecord): String {
     val srs = card.srs
     val state = when {
-        card.suspended -> "已暂停"
-        srs.stability == null -> "新卡 · 尚未学习"
-        srs.state == CardState.LEARNING -> "学习中"
-        srs.state == CardState.RELEARNING -> "重学中"
-        else -> "复习中 · 稳定度 ${"%.1f".format(srs.stability)} 天"
+        card.suspended -> s.cardSuspended
+        srs.stability == null -> s.cardNew
+        srs.state == CardState.LEARNING -> s.cardLearning
+        srs.state == CardState.RELEARNING -> s.cardRelearning
+        else -> s.cardReviewing(String.format(Locale.US, "%.1f", srs.stability))
     }
-    val reps = if (srs.reps > 0) " · 已复习 ${srs.reps} 次" else ""
-    return state + reps
+    return state + if (srs.reps > 0) s.cardReps(srs.reps) else ""
 }

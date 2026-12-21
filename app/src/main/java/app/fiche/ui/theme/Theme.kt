@@ -7,6 +7,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -165,6 +166,7 @@ val LocalCardTypography = staticCompositionLocalOf { FicheTypography }
 @Composable
 fun FicheTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accent: ThemeAccent = ThemeAccent.INDIGO,
     uiFontFamily: FontFamily? = null,
     cardFontFamily: FontFamily? = null,
     content: @Composable () -> Unit,
@@ -179,9 +181,12 @@ fun FicheTheme(
     } else {
         FicheTypography.withFontFamily(cardFontFamily)
     }
+    val scheme = remember(darkTheme, accent) {
+        if (darkTheme) ThemePalette.dark(accent) else ThemePalette.light(accent)
+    }
     CompositionLocalProvider(LocalCardTypography provides cardTypography) {
         MaterialTheme(
-            colorScheme = if (darkTheme) DarkColors else LightColors,
+            colorScheme = scheme,
             typography = uiTypography,
             content = content,
         )

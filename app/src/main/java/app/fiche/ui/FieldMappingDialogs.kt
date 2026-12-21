@@ -38,6 +38,8 @@ import app.fiche.data.NoteTypeRecord
 import app.fiche.render.FieldMapping
 import app.fiche.render.FieldRole
 import app.fiche.render.FieldTarget
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 
 private const val CUSTOM_OPTION = "custom"
 
@@ -47,6 +49,8 @@ private const val CUSTOM_OPTION = "custom"
  * the current mapping is also built-in) or leaves the displaced field unused.
  */
 @OptIn(ExperimentalLayoutApi::class)
+private val s: FicheStrings @Composable get() = LocalStrings.current
+
 @Composable
 fun FieldEditDialog(
     noteType: NoteTypeRecord,
@@ -77,11 +81,11 @@ fun FieldEditDialog(
         title = {
             Column {
                 Text(
-                    text = if (target == FieldTarget.Unused) "恢复字段" else "编辑字段",
+                    text = if (target == FieldTarget.Unused) s.restoreField else s.editField,
                     style = MaterialTheme.typography.headlineSmall,
                 )
                 Text(
-                    text = "原始字段「$rawName」",
+                    text = s.originalField(rawName),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -89,15 +93,15 @@ fun FieldEditDialog(
         },
         text = {
             Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                Text("映射为", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                Text(s.mapTo, style = MaterialTheme.typography.labelSmall, color = colors.primary)
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    OptionChip("自定义字段", selected = selection == CUSTOM_OPTION) { selection = CUSTOM_OPTION }
+                    OptionChip(s.customFieldOption, selected = selection == CUSTOM_OPTION) { selection = CUSTOM_OPTION }
                     for (role in FieldRole.entries) {
-                        OptionChip(role.label, selected = selection == role.name) { selection = role.name }
+                        OptionChip(s.roleLabel(role), selected = selection == role.name) { selection = role.name }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -105,23 +109,23 @@ fun FieldEditDialog(
                     OutlinedTextField(
                         value = customName,
                         onValueChange = { customName = it },
-                        label = { Text("显示名称") },
-                        supportingText = { Text("作为卡片上的小标题显示；留空则用原始字段名。") },
+                        label = { Text(s.displayNameLabel) },
+                        supportingText = { Text(s.displayNameSupport) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     val role = FieldRole.entries.firstOrNull { it.name == selection }
                     if (role != null) {
-                        Text(role.hint, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                        Text(s.roleHint(role), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                         val other = mapping.indexOfRole(role)?.takeIf { it != fieldIndex }
                         if (other != null) {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 text = if (target is FieldTarget.BuiltIn) {
-                                    "「${role.label}」当前映射自「${mapping.rawName(other)}」，保存后两个字段互换映射。"
+                                    s.roleOccupiedSwap(s.roleLabel(role), mapping.rawName(other))
                                 } else {
-                                    "「${role.label}」当前映射自「${mapping.rawName(other)}」，保存后它会变为未使用。"
+                                    s.roleOccupiedDisplace(s.roleLabel(role), mapping.rawName(other))
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.primary,
@@ -131,7 +135,7 @@ fun FieldEditDialog(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "内置字段按应用内置的分类排版（词条、释义等有固定位置）；自定义字段会以「显示名称」作为小标题独立成段。",
+                    text = s.fieldDialogFooter,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.outline,
                 )
@@ -149,16 +153,16 @@ fun FieldEditDialog(
                     }
                     onApply(next)
                 },
-            ) { Text("保存") }
+            ) { Text(s.save) }
         },
         dismissButton = {
             Row {
                 if (target != FieldTarget.Unused) {
                     TextButton(onClick = { onApply(mapping.withoutTarget(fieldIndex)) }) {
-                        Text("删除映射", color = colors.error)
+                        Text(s.deleteMapping, color = colors.error)
                     }
                 }
-                TextButton(onClick = onDismiss) { Text("取消") }
+                TextButton(onClick = onDismiss) { Text(s.cancel) }
             }
         },
     )
@@ -192,9 +196,9 @@ fun AddCustomFieldDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("新增自定义字段", style = MaterialTheme.typography.headlineSmall)
+                Text(s.addCustomTitle, style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    text = "${noteType.name} · ${mapping.fields.size} 个原始字段",
+                    text = s.addCustomSubtitle(noteType.name, mapping.fields.size),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -203,7 +207,7 @@ fun AddCustomFieldDialog(
         text = {
             Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
                 Text(
-                    text = "选择一个原始字段，把它作为独立的「自定义字段」显示。若该字段当前已映射到内置字段或其他位置，会改为自定义字段并替换原映射。",
+                    text = s.addCustomBody,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -237,25 +241,26 @@ fun AddCustomFieldDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("自定义字段名称") },
+                    label = { Text(s.customFieldNameLabel) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(mapping.withCustom(chosen, name)) }) { Text("添加") }
+            TextButton(onClick = { onApply(mapping.withCustom(chosen, name)) }) { Text(s.add) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(s.cancel) }
         },
     )
 }
 
+@Composable
 private fun currentStateLabel(mapping: FieldMapping, index: Int): String = when (val target = mapping.targetAt(index)) {
-    is FieldTarget.BuiltIn -> "当前：内置字段 · ${target.role.label}"
-    is FieldTarget.Custom -> "当前：自定义字段 · ${mapping.displayLabel(index)}"
-    FieldTarget.Unused -> "当前：未使用（已删除）"
+    is FieldTarget.BuiltIn -> s.currentBuiltIn(s.roleLabel(target.role))
+    is FieldTarget.Custom -> s.currentCustom(mapping.customAt(index)?.label?.trim()?.ifBlank { mapping.rawName(index) } ?: mapping.rawName(index))
+    FieldTarget.Unused -> s.currentUnused
 }
 
 @OptIn(ExperimentalFoundationApi::class)

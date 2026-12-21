@@ -112,8 +112,8 @@ object CardRenderer {
         val forwardFront = if (note.word.isNotBlank()) AnkiHtml.parse(note.word) else emptyList()
         val forwardBack = ArrayList<Block>()
         if (note.definition.isNotBlank()) forwardBack += AnkiHtml.parse(note.definition)
-        if (note.translation.isNotBlank()) forwardBack += Block.Section("翻译", AnkiHtml.parse(note.translation))
-        if (note.example.isNotBlank()) forwardBack += Block.Section("例句", AnkiHtml.parse(note.example))
+        if (note.translation.isNotBlank()) forwardBack += Block.Section(RenderLabels.roleLabel(FieldRole.TRANSLATION), AnkiHtml.parse(note.translation))
+        if (note.example.isNotBlank()) forwardBack += Block.Section(RenderLabels.roleLabel(FieldRole.EXAMPLE), AnkiHtml.parse(note.example))
         forwardBack += supportingBlocks(note.pronunciation, meta = true)
         forwardBack += extraSections(note.extras)
         imageBlock(note.image)?.let { forwardBack += it }
@@ -123,12 +123,12 @@ object CardRenderer {
         }
         // Meaning -> word: front shows the meaning, the answer reveals the word.
         val reverseFront = ArrayList<Block>()
-        if (note.definition.isNotBlank()) reverseFront += Block.Section("释义", AnkiHtml.parse(note.definition))
-        if (note.translation.isNotBlank()) reverseFront += Block.Section("翻译", AnkiHtml.parse(note.translation))
+        if (note.definition.isNotBlank()) reverseFront += Block.Section(RenderLabels.roleLabel(FieldRole.DEFINITION), AnkiHtml.parse(note.definition))
+        if (note.translation.isNotBlank()) reverseFront += Block.Section(RenderLabels.roleLabel(FieldRole.TRANSLATION), AnkiHtml.parse(note.translation))
         val reverseBack = ArrayList<Block>()
         if (note.word.isNotBlank()) reverseBack += AnkiHtml.parse(note.word)
         reverseBack += supportingBlocks(note.pronunciation, meta = true)
-        if (note.example.isNotBlank()) reverseBack += Block.Section("例句", AnkiHtml.parse(note.example))
+        if (note.example.isNotBlank()) reverseBack += Block.Section(RenderLabels.roleLabel(FieldRole.EXAMPLE), AnkiHtml.parse(note.example))
         reverseBack += extraSections(note.extras)
         imageBlock(note.image)?.let { reverseBack += it }
         return applyOverrides(
@@ -153,10 +153,10 @@ object CardRenderer {
         }
         val forwardFront = if (note.word.isNotBlank()) AnkiHtml.parse(note.word) else emptyList()
         val forwardBack = ArrayList<Block>()
-        if (note.word.isNotBlank()) forwardBack += Block.Section("词条", forwardFront)
-        if (note.definition.isNotBlank()) forwardBack += Block.Section("释义", AnkiHtml.parse(note.definition))
-        if (note.translation.isNotBlank()) forwardBack += Block.Section("翻译", AnkiHtml.parse(note.translation))
-        if (note.example.isNotBlank()) forwardBack += Block.Section("例句", AnkiHtml.parse(note.example))
+        if (note.word.isNotBlank()) forwardBack += Block.Section(RenderLabels.roleLabel(FieldRole.WORD), forwardFront)
+        if (note.definition.isNotBlank()) forwardBack += Block.Section(RenderLabels.roleLabel(FieldRole.DEFINITION), AnkiHtml.parse(note.definition))
+        if (note.translation.isNotBlank()) forwardBack += Block.Section(RenderLabels.roleLabel(FieldRole.TRANSLATION), AnkiHtml.parse(note.translation))
+        if (note.example.isNotBlank()) forwardBack += Block.Section(RenderLabels.roleLabel(FieldRole.EXAMPLE), AnkiHtml.parse(note.example))
         forwardBack += supportingBlocks(note.pronunciation, meta = true)
         forwardBack += extraSections(note.extras)
         imageBlock(note.image)?.let { forwardBack += it }
@@ -165,12 +165,12 @@ object CardRenderer {
             return applyOverrides(note, options, forwardFront, forwardBack, wordAsHeading = false)
         }
         val reverseFront = ArrayList<Block>()
-        if (note.definition.isNotBlank()) reverseFront += Block.Section("释义", AnkiHtml.parse(note.definition))
-        if (note.translation.isNotBlank()) reverseFront += Block.Section("翻译", AnkiHtml.parse(note.translation))
+        if (note.definition.isNotBlank()) reverseFront += Block.Section(RenderLabels.roleLabel(FieldRole.DEFINITION), AnkiHtml.parse(note.definition))
+        if (note.translation.isNotBlank()) reverseFront += Block.Section(RenderLabels.roleLabel(FieldRole.TRANSLATION), AnkiHtml.parse(note.translation))
         val reverseBack = ArrayList<Block>()
-        if (note.word.isNotBlank()) reverseBack += Block.Section("词条", forwardFront)
+        if (note.word.isNotBlank()) reverseBack += Block.Section(RenderLabels.roleLabel(FieldRole.WORD), forwardFront)
         reverseBack += supportingBlocks(note.pronunciation, meta = true)
-        if (note.example.isNotBlank()) reverseBack += Block.Section("例句", AnkiHtml.parse(note.example))
+        if (note.example.isNotBlank()) reverseBack += Block.Section(RenderLabels.roleLabel(FieldRole.EXAMPLE), AnkiHtml.parse(note.example))
         reverseBack += extraSections(note.extras)
         imageBlock(note.image)?.let { reverseBack += it }
         return applyOverrides(
@@ -282,13 +282,13 @@ object CardRenderer {
         }
         add(FieldRole.PRONUNCIATION, supportingBlocks(note.pronunciation, meta = true))
         if (note.definition.isNotBlank()) {
-            add(FieldRole.DEFINITION, listOf(Block.Section("释义", AnkiHtml.parse(note.definition))))
+            add(FieldRole.DEFINITION, listOf(Block.Section(RenderLabels.roleLabel(FieldRole.DEFINITION), AnkiHtml.parse(note.definition))))
         }
         if (note.translation.isNotBlank()) {
-            add(FieldRole.TRANSLATION, listOf(Block.Section("翻译", AnkiHtml.parse(note.translation))))
+            add(FieldRole.TRANSLATION, listOf(Block.Section(RenderLabels.roleLabel(FieldRole.TRANSLATION), AnkiHtml.parse(note.translation))))
         }
         if (note.example.isNotBlank()) {
-            add(FieldRole.EXAMPLE, listOf(Block.Section("例句", AnkiHtml.parse(note.example))))
+            add(FieldRole.EXAMPLE, listOf(Block.Section(RenderLabels.roleLabel(FieldRole.EXAMPLE), AnkiHtml.parse(note.example))))
         }
         // Extras are tagged with their category key (built-in role name or custom field id), so
         // each category can be toggled on custom faces independently. Part of speech reads better
@@ -305,7 +305,7 @@ object CardRenderer {
                 val blocks = if (role == FieldRole.PART_OF_SPEECH) {
                     listOf(Block.Meta(singleLine(extra.value)))
                 } else {
-                    listOf(Block.Section(extra.label, AnkiHtml.parse(extra.value)))
+                    listOf(Block.Section(RenderLabels.roleLabel(role), AnkiHtml.parse(extra.value)))
                 }
                 add(role, blocks)
             }
@@ -324,13 +324,13 @@ object CardRenderer {
     }
 
     private fun clozeOthers(note: NoteContent, excludedExtraIndex: Int): List<ClozeOther> = buildList {
-        if (note.definition.isNotBlank()) add(ClozeOther(FieldRole.DEFINITION.name, "释义", note.definition, false))
-        if (note.translation.isNotBlank()) add(ClozeOther(FieldRole.TRANSLATION.name, "翻译", note.translation, false))
-        if (note.example.isNotBlank()) add(ClozeOther(FieldRole.EXAMPLE.name, "例句", note.example, false))
-        if (note.pronunciation.isNotBlank()) add(ClozeOther(FieldRole.PRONUNCIATION.name, "读音", note.pronunciation, false))
+        if (note.definition.isNotBlank()) add(ClozeOther(FieldRole.DEFINITION.name, RenderLabels.roleLabel(FieldRole.DEFINITION), note.definition, false))
+        if (note.translation.isNotBlank()) add(ClozeOther(FieldRole.TRANSLATION.name, RenderLabels.roleLabel(FieldRole.TRANSLATION), note.translation, false))
+        if (note.example.isNotBlank()) add(ClozeOther(FieldRole.EXAMPLE.name, RenderLabels.roleLabel(FieldRole.EXAMPLE), note.example, false))
+        if (note.pronunciation.isNotBlank()) add(ClozeOther(FieldRole.PRONUNCIATION.name, RenderLabels.roleLabel(FieldRole.PRONUNCIATION), note.pronunciation, false))
         note.extras.forEachIndexed { index, extra ->
             if (index != excludedExtraIndex) {
-                add(ClozeOther(extra.key, extra.label, extra.value, extra.isCustom))
+                add(ClozeOther(extra.key, extra.role?.let { r -> RenderLabels.roleLabel(r) } ?: extra.label, extra.value, extra.isCustom))
             }
         }
     }
@@ -341,7 +341,7 @@ object CardRenderer {
         if (note.word.isNotBlank()) AnkiHtml.parse(note.word) else emptyList()
 
     private fun extraSections(extras: List<ExtraField>): List<Block> =
-        extras.filter { it.value.isNotBlank() }.map { Block.Section(it.label, AnkiHtml.parse(it.value)) }
+        extras.filter { it.value.isNotBlank() }.map { Block.Section(it.role?.let { r -> RenderLabels.roleLabel(r) } ?: it.label, AnkiHtml.parse(it.value)) }
 
     /** Pronunciation & co.: inline text as muted [Block.Meta], audio tags kept as [Block.Audio]. */
     private fun supportingBlocks(html: String, meta: Boolean): List<Block> {

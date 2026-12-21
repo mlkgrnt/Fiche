@@ -46,12 +46,16 @@ import app.fiche.render.CardDirection
 import app.fiche.render.CardLayout
 import app.fiche.render.FieldRole
 import app.fiche.render.FieldTarget
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 
 private data class FieldEditRequest(val noteTypeId: Long, val fieldIndex: Int)
 
 private data class FieldChipData(val key: String, val label: String, val fieldIndex: Int)
 
 @OptIn(ExperimentalLayoutApi::class)
+private val s: FicheStrings @Composable get() = LocalStrings.current
+
 @Composable
 fun PackageSettingsScreen(controller: FicheController) {
     val ui = controller.packageSettings ?: return
@@ -75,9 +79,9 @@ fun PackageSettingsScreen(controller: FicheController) {
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller.back() }) { Text("‹ 返回") }
+            TextButton(onClick = { controller.back() }) { Text(s.back) }
             Text(
-                text = "卡包设置",
+                text = s.packageSettingsTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
@@ -113,12 +117,12 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     modifier = Modifier.weight(1f),
                                 )
                                 TextButton(onClick = { renaming = true }) {
-                                    Text("重命名", color = colors.primary)
+                                    Text(s.rename, color = colors.primary)
                                 }
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "这些设置作用于「$displayName」以及它下面的所有卡册和牌组。",
+                                text = s.packageScope(displayName),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                                 modifier = Modifier.padding(end = 8.dp),
@@ -126,7 +130,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                             if (displayName != ui.packageName) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = "原始名称：${ui.packageName}",
+                                    text = s.originalName(ui.packageName),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.outline,
                                     modifier = Modifier.padding(end = 8.dp),
@@ -136,7 +140,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                     }
                 }
 
-                item { SectionLabel("学习顺序") }
+                item { SectionLabel(s.sectionStudyOrder) }
                 item {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -145,17 +149,13 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     FilterChip(
                                         selected = cfg.order == option,
                                         onClick = { controller.setPackageOrder(option) },
-                                        label = { Text(option.label) },
+                                        label = { Text(s.orderLabel(option)) },
                                     )
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = if (cfg.order == StudyOrder.SEQUENTIAL) {
-                                    "按到期时间与卡片顺序依次出卡。"
-                                } else {
-                                    "每次开始学习时，把这一轮待学的卡片重新打乱顺序。"
-                                },
+                                text = if (cfg.order == StudyOrder.SEQUENTIAL) s.orderSequentialHint else s.orderShuffledHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -163,7 +163,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                     }
                 }
 
-                item { SectionLabel("学习方向") }
+                item { SectionLabel(s.sectionDirection) }
                 item {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -172,13 +172,13 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     FilterChip(
                                         selected = cfg.direction == option,
                                         onClick = { controller.setPackageDirection(option) },
-                                        label = { Text(option.label) },
+                                        label = { Text(s.directionLabel(option)) },
                                     )
                                 }
                             }
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "看词想义：正面显示词条，回忆释义与翻译。看义想词：正面显示释义/翻译，回忆词条。填空卡始终挖空出题，不受方向影响。",
+                                text = s.directionHint,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
@@ -186,16 +186,15 @@ fun PackageSettingsScreen(controller: FicheController) {
                     }
                 }
 
-                item { SectionLabel("卡面与答案字段") }
+                item { SectionLabel(s.sectionFaces) }
                 item {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("自定义显示字段", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                                    Text(s.customFieldsTitle, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                                     Text(
-                                        text = if (cfg.customFields) "已启用：下面分别勾选卡面与答案要显示的字段。"
-                                        else "关闭时按版式与学习方向自动决定；点下面任意字段会自动开启自定义显示。",
+                                        text = if (cfg.customFields) s.customFieldsOnHint else s.customFieldsOffHint,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -209,14 +208,14 @@ fun PackageSettingsScreen(controller: FicheController) {
                             if (ui.noteTypes.isEmpty() || selectedType == null) {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "这个卡包还没有保存字段映射。用当前版本重新导入同一个 .apkg 后，就能在这里调整（已有的学习进度会保留）。",
+                                    text = s.noMappingHint,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.outline,
                                 )
                             } else {
                                 if (ui.noteTypes.size > 1) {
                                     Spacer(Modifier.height(10.dp))
-                                    Text("笔记类型", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                                    Text(s.noteTypeLabel, style = MaterialTheme.typography.labelSmall, color = colors.primary)
                                     Spacer(Modifier.height(4.dp))
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -235,8 +234,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                                 val mapping = selectedType.mapping
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    text = "版式 · ${if (ui.noteTypes.size > 1) selectedType.name else "${selectedType.fields.size} 个字段"}" +
-                                        " · ${selectedType.noteCount} 条笔记",
+                                    text = if (ui.noteTypes.size > 1) s.layoutHeaderName(selectedType.name, selectedType.noteCount) else s.layoutHeaderFields(selectedType.fields.size, selectedType.noteCount),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = colors.onSurface,
                                     maxLines = 2,
@@ -255,20 +253,20 @@ fun PackageSettingsScreen(controller: FicheController) {
                                                     controller.applyNoteTypeMapping(selectedType.id, mapping.withLayout(layout))
                                                 }
                                             },
-                                            label = { Text(layout.label) },
+                                            label = { Text(s.layoutLabel(layout)) },
                                         )
                                     }
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = mapping.layout.hint,
+                                    text = s.layoutHint(mapping.layout),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
 
                                 val builtIns = FieldRole.entries.mapNotNull { role ->
                                     val index = mapping.indexOfRole(role) ?: return@mapNotNull null
-                                    FieldChipData(key = role.name, label = role.label, fieldIndex = index)
+                                    FieldChipData(key = role.name, label = s.roleLabel(role), fieldIndex = index)
                                 }
                                 val customs = mapping.fields.indices.mapNotNull { index ->
                                     val custom = mapping.customAt(index) ?: return@mapNotNull null
@@ -284,7 +282,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                                 val effectiveBack = if (cfg.customFields) cfg.backKeys else cfg.backKeys + allCustomIds
 
                                 FaceCategoryGroup(
-                                    title = "卡面显示",
+                                    title = s.faceFrontTitle,
                                     builtIns = builtIns,
                                     customs = customs,
                                     selected = effectiveFront,
@@ -292,7 +290,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     onLongPress = { index -> editingField = FieldEditRequest(selectedType.id, index) },
                                 )
                                 FaceCategoryGroup(
-                                    title = "答案显示",
+                                    title = s.faceBackTitle,
                                     builtIns = builtIns,
                                     customs = customs,
                                     selected = effectiveBack,
@@ -305,12 +303,12 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     TextButton(
                                         onClick = { addingCustom = true },
                                         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
-                                    ) { Text("＋ 新增自定义字段") }
+                                    ) { Text(s.addCustomField) }
                                 }
 
                                 if (unused.isNotEmpty()) {
                                     Spacer(Modifier.height(6.dp))
-                                    Text("已删除的字段", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                                    Text(s.deletedFieldsLabel, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                                     Spacer(Modifier.height(4.dp))
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -326,7 +324,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     }
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        text = "点按已删除的字段可重新映射为内置字段或自定义字段。",
+                                        text = s.deletedFieldsHint,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.outline,
                                     )
@@ -334,7 +332,7 @@ fun PackageSettingsScreen(controller: FicheController) {
 
                                 Spacer(Modifier.height(10.dp))
                                 Text(
-                                    text = "点按字段：切换它是否显示在对应面；长按字段：编辑这个字段的映射（改为其他内置字段 / 自定义名称）或删除映射。",
+                                    text = s.fieldsTip,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.onSurfaceVariant,
                                 )
@@ -343,20 +341,20 @@ fun PackageSettingsScreen(controller: FicheController) {
                     }
                 }
 
-                item { SectionLabel("危险操作") }
+                item { SectionLabel(s.sectionDanger) }
                 item {
                     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("删除卡包", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                            Text(s.deletePackageTitle, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "从本机删除「$displayName」下的所有卡册、牌组、笔记、卡片、复习记录，以及这个卡包的重命名、字段映射与显示设置。其他卡包与全局设置不受影响；媒体文件不会自动清理。",
+                                text = s.deletePackageBody(displayName),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )
                             Spacer(Modifier.height(8.dp))
                             TextButton(onClick = { confirmDelete = true }) {
-                                Text("删除这个卡包", color = colors.error)
+                                Text(s.deletePackageButton, color = colors.error)
                             }
                         }
                     }
@@ -394,19 +392,19 @@ fun PackageSettingsScreen(controller: FicheController) {
         var name by remember(ui.packageName, displayName) { mutableStateOf(displayName) }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("重命名卡包", style = MaterialTheme.typography.headlineSmall) },
+            title = { Text(s.renamePackageTitle, style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Column {
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it },
-                        label = { Text("卡包名称") },
+                        label = { Text(s.packageNameLabel) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "只改显示名称，牌组路径与学习进度不变；重新导入同一个 .apkg 仍会归到这个卡包。原始名称「${ui.packageName}」，留空或改回原名即恢复。",
+                        text = s.renameHint(ui.packageName),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -419,7 +417,7 @@ fun PackageSettingsScreen(controller: FicheController) {
                         renaming = false
                     },
                     enabled = name.trim().isNotEmpty(),
-                ) { Text("保存") }
+                ) { Text(s.save) }
             },
             dismissButton = {
                 Row {
@@ -429,9 +427,9 @@ fun PackageSettingsScreen(controller: FicheController) {
                                 controller.renamePackage(ui.packageName, "")
                                 renaming = false
                             },
-                        ) { Text("恢复原名") }
+                        ) { Text(s.restoreOriginalName) }
                     }
-                    TextButton(onClick = { renaming = false }) { Text("取消") }
+                    TextButton(onClick = { renaming = false }) { Text(s.cancel) }
                 }
             },
         )
@@ -443,10 +441,10 @@ fun PackageSettingsScreen(controller: FicheController) {
         val cardCount = packageDecks.sumOf { it.total }
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("删除卡包？", style = MaterialTheme.typography.headlineSmall) },
+            title = { Text(s.deletePackageConfirmTitle, style = MaterialTheme.typography.headlineSmall) },
             text = {
                 Text(
-                    text = "「$displayName」下的 $deckCount 个牌组、$cardCount 张卡片及其复习进度都会被永久删除，无法恢复；这个卡包的重命名、字段映射与显示设置也会一并清除。",
+                    text = s.deletePackageConfirmBody(displayName, deckCount, cardCount),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -456,10 +454,10 @@ fun PackageSettingsScreen(controller: FicheController) {
                         confirmDelete = false
                         controller.deletePackage(ui.packageName)
                     },
-                ) { Text("删除", color = colors.error) }
+                ) { Text(s.delete, color = colors.error) }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+                TextButton(onClick = { confirmDelete = false }) { Text(s.cancel) }
             },
         )
     }
@@ -479,11 +477,11 @@ private fun FaceCategoryGroup(
     Spacer(Modifier.height(12.dp))
     Text(title, style = MaterialTheme.typography.titleSmall, color = colors.onSurface)
     Spacer(Modifier.height(6.dp))
-    Text("内置字段", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    Text(s.builtInFieldsLabel, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
     Spacer(Modifier.height(4.dp))
     if (builtIns.isEmpty()) {
         Text(
-            text = "（这个笔记类型没有匹配到内置字段）",
+            text = s.noBuiltInFields,
             style = MaterialTheme.typography.bodySmall,
             color = colors.outline,
         )
@@ -503,11 +501,11 @@ private fun FaceCategoryGroup(
         }
     }
     Spacer(Modifier.height(8.dp))
-    Text("自定义字段", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+    Text(s.customFieldsLabel, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
     Spacer(Modifier.height(4.dp))
     if (customs.isEmpty()) {
         Text(
-            text = "（还没有自定义字段）",
+            text = s.noCustomFields,
             style = MaterialTheme.typography.bodySmall,
             color = colors.outline,
         )
@@ -551,8 +549,8 @@ private fun FieldChip(
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
-                onClickLabel = if (selected) "从这一面隐藏" else "在这一面显示",
-                onLongClickLabel = if (onLongClick != null) "编辑或删除字段映射" else null,
+                onClickLabel = if (selected) s.hideFromFace else s.showOnFace,
+                onLongClickLabel = if (onLongClick != null) s.editFieldMappingLabel else null,
             ),
     ) {
         Text(

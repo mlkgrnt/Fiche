@@ -38,18 +38,23 @@ import app.fiche.BuildConfig
 import app.fiche.R
 import app.fiche.update.Repo
 import app.fiche.update.ReleaseInfo
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 
 /**
  * In-app download & update page: shows the GitHub repository, checks the latest Release, and can
  * download the release APK in-app before handing it to the system package installer.
  */
+private val s: FicheStrings @Composable get() = LocalStrings.current
+
 @Composable
 fun UpdatesScreen(controller: FicheController) {
     val colors = MaterialTheme.colorScheme
+    val noBrowserText = s.noBrowser
     val ui = controller.update
     val uriHandler = LocalUriHandler.current
     fun open(url: String) {
-        runCatching { uriHandler.openUri(url) }.onFailure { controller.postNotice("没有可以打开链接的浏览器") }
+        runCatching { uriHandler.openUri(url) }.onFailure { controller.postNotice(noBrowserText) }
     }
 
     Column(
@@ -62,9 +67,9 @@ fun UpdatesScreen(controller: FicheController) {
             modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller.back() }) { Text("‹ 返回") }
+            TextButton(onClick = { controller.back() }) { Text(s.back) }
             Text(
-                text = "下载与更新",
+                text = s.updatesTitle,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
@@ -90,12 +95,12 @@ fun UpdatesScreen(controller: FicheController) {
                         Column(Modifier.weight(1f)) {
                             Text("Fiche", style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
                             Text(
-                                text = "当前版本 v${BuildConfig.VERSION_NAME}",
+                                text = s.currentVersion(BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.onSurfaceVariant,
                             )
                             Text(
-                                text = "GPL-3.0 · Android 原生闪卡",
+                                text = s.androidTagline,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.outline,
                             )
@@ -104,14 +109,14 @@ fun UpdatesScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("检查更新") }
+            item { SectionLabel(s.sectionCheckUpdates) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("从 GitHub Releases 检查最新版本", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+                        Text(s.updateCheckTitle, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "只有点击「检查更新」和「下载 APK」时才会联网；直连 GitHub 失败或限流时会自动改用备用镜像（gh-proxy 等）。其余功能完全离线，数据只存本机。",
+                            text = s.updateCheckBody,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -128,9 +133,9 @@ fun UpdatesScreen(controller: FicheController) {
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Text("正在检查…")
+                                Text(s.checkingUpdates)
                             } else {
-                                Text(if (ui.checked) "重新检查更新" else "检查更新")
+                                Text(if (ui.checked) s.recheckUpdates else s.checkUpdates)
                             }
                         }
 
@@ -142,7 +147,7 @@ fun UpdatesScreen(controller: FicheController) {
                         if (ui.checked && ui.error == null && !ui.hasUpdate) {
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "已是最新版本（v${BuildConfig.VERSION_NAME}）",
+                                text = s.upToDate(BuildConfig.VERSION_NAME),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = successAccent(),
                             )
@@ -151,7 +156,7 @@ fun UpdatesScreen(controller: FicheController) {
                         if (ui.checked && ui.error == null && ui.checkViaMirror) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "GitHub 直连失败，已通过备用镜像获取更新信息",
+                                text = s.mirroredCheckNotice,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.outline,
                             )
@@ -172,12 +177,12 @@ fun UpdatesScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("安装说明") }
+            item { SectionLabel(s.sectionInstallInstructions) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            text = "更新包来自本仓库 GitHub Release 的 .apk 附件；直连 GitHub 失败时会自动改用备用镜像下载。下载完成后点击「安装更新」，系统会弹出安装确认；首次安装需要允许 Fiche「安装未知应用」。安装不会清除本机的牌组与复习进度。",
+                            text = s.installInstructionsBody,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -185,7 +190,7 @@ fun UpdatesScreen(controller: FicheController) {
                 }
             }
 
-            item { SectionLabel("GitHub 仓库") }
+            item { SectionLabel(s.sectionGitHubRepo) }
             item {
                 Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
@@ -196,7 +201,7 @@ fun UpdatesScreen(controller: FicheController) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "源码、Issue、更新日志与全部历史版本都在 GitHub 上。",
+                            text = s.repoBody,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -205,11 +210,11 @@ fun UpdatesScreen(controller: FicheController) {
                             OutlinedButton(
                                 onClick = { open(Repo.URL) },
                                 shape = RoundedCornerShape(14.dp),
-                            ) { Text("打开仓库") }
+                            ) { Text(s.openRepo) }
                             OutlinedButton(
                                 onClick = { open(Repo.RELEASES_URL) },
                                 shape = RoundedCornerShape(14.dp),
-                            ) { Text("打开发布页") }
+                            ) { Text(s.openReleases) }
                         }
                     }
                 }
@@ -232,7 +237,7 @@ private fun ReleaseCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "发现新版本 v${release.version}",
+                        text = s.newVersionTitle(release.version),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.primary,
                     )
@@ -241,7 +246,7 @@ private fun ReleaseCard(
                     }
                     if (release.publishedAt.isNotBlank()) {
                         Text(
-                            text = "发布于 ${release.publishedAt} · 当前 v${BuildConfig.VERSION_NAME}",
+                            text = s.publishedLine(release.publishedAt, BuildConfig.VERSION_NAME),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.outline,
                         )
@@ -262,14 +267,14 @@ private fun ReleaseCard(
             if (apkUrl == null) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "这个 Release 没有附带 APK 附件，请到发布页手动下载。",
+                    text = s.noApkAsset,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
             } else {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = (release.apkName ?: "更新包.apk") +
+                    text = (release.apkName ?: s.fallbackApkName) +
                         if (release.apkSize > 0) " · ${formatSize(release.apkSize)}" else "",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
@@ -284,7 +289,7 @@ private fun ReleaseCard(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "正在下载… ${(ui.progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                            text = s.downloadingPercent((ui.progress.coerceIn(0f, 1f) * 100).toInt()),
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )
@@ -292,14 +297,14 @@ private fun ReleaseCard(
 
                     downloaded != null -> {
                         Text(
-                            text = "下载完成（${formatSize(downloaded.size)}${if (downloaded.viaMirror) " · 备用镜像" else ""}），可以安装了",
+                            text = s.downloadedReady(formatSize(downloaded.size), downloaded.viaMirror),
                             style = MaterialTheme.typography.bodySmall,
                             color = successAccent(),
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp)) { Text("安装更新") }
-                            OutlinedButton(onClick = onDownload, shape = RoundedCornerShape(14.dp)) { Text("重新下载") }
+                            Button(onClick = onInstall, shape = RoundedCornerShape(14.dp)) { Text(s.installUpdate) }
+                            OutlinedButton(onClick = onDownload, shape = RoundedCornerShape(14.dp)) { Text(s.redownload) }
                         }
                     }
 
@@ -313,13 +318,13 @@ private fun ReleaseCard(
                             Spacer(Modifier.height(6.dp))
                         }
                         Button(onClick = onDownload, shape = RoundedCornerShape(14.dp)) {
-                            Text(if (ui.downloadError != null) "重试下载 APK" else "在应用内下载 APK")
+                            Text(if (ui.downloadError != null) s.retryDownloadApk else s.downloadApkInApp)
                         }
                     }
                 }
             }
             Spacer(Modifier.height(4.dp))
-            TextButton(onClick = onOpenRelease) { Text("打开发布页查看完整说明") }
+            TextButton(onClick = onOpenRelease) { Text(s.openReleaseFullNotes) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.fiche.update
 
+import app.fiche.i18n.ZhStrings
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 import java.io.File
@@ -61,7 +62,7 @@ data class DownloadResult(
 )
 
 /** Thrown when GitHub (or a mirror) answers 404: the repository has no published release. */
-private class NoReleaseException : Exception("仓库还没有发布 Release")
+private class NoReleaseException : Exception()
 
 /** One update source failed in a way worth retrying on the next source. */
 private class SourceException(message: String) : Exception(message)
@@ -73,7 +74,26 @@ private class SourceException(message: String) : Exception(message)
  * through [Mirrors] in order. Only GitHub and those mirrors are ever contacted, and only when
  * the user taps "检查更新" / "下载".
  */
+/** Error messages raised by the update client; implemented by the app's language packs. */
+interface UpdateTexts {
+    val repoNoRelease: String
+    val parseResponseFailed: String
+    val githubRateLimited: String
+    val unknownError: String
+    val networkTimeout: String
+    val networkUnknownHost: String
+    val networkRefused: String
+    fun checkFailedAllSources(reason: String): String
+    fun downloadFailedAllSources(reason: String): String
+    fun downloadHttpFailed(code: Int): String
+    fun downloadIncomplete(read: Long, total: Long): String
+}
+
 object Updater {
+
+    /** Localized error texts; the app installs the active language, tests keep the Chinese default. */
+    @Volatile
+    var texts: UpdateTexts = ZhStrings
 
     /** Dotted numeric comparison; non-numeric parts count as 0, a `-prerelease` suffix is ignored. */
     fun compareVersions(a: String, b: String): Int {
@@ -143,14 +163,14 @@ object Updater {
         primaryUrl: String = Repo.LATEST_API,
         mirrorPrefixes: List<String> = Mirrors.PREFIXES,
     ): UpdateCheck {
-        var lastError = "未知错误"
+        var lastError = texts.unknownError
         for ((index, url) in candidateUrls(primaryUrl, mirrorPrefixes).withIndex()) {
             try {
                 val body = httpGet(url, userAgent(currentVersion))
                 val release = try {
                     parseLatestRelease(body)
                 } catch (t: Throwable) {
-                    throw SourceException("返回内容无法解析")
+                    throw SourceException(texts.parseResponseFailed)
                 }
                 return UpdateCheck(
                     release = release,
@@ -158,16 +178,16 @@ object Updater {
                     viaMirror = index > 0,
                 )
             } catch (e: NoReleaseException) {
-                throw IllegalStateException("仓库还没有发布 Release")
+                throw IllegalStateException(texts.repoNoRelease)
             } catch (e: SourceException) {
-                lastError = e.message ?: "未知错误"
+                lastError = e.message ?: texts.unknownError
             } catch (e: IOException) {
                 lastError = networkMessage(e)
             } catch (e: Exception) {
                 lastError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             }
         }
-        throw IllegalStateException("检查更新失败：GitHub 与备用镜像均不可用（$lastError）")
+        throw IllegalStateException(texts.checkFailedAllSources(lastError))
     }
 
     private fun httpGet(url: String, userAgent: String): String {
@@ -186,7 +206,7 @@ object Updater {
                 val message = runCatching { JSONObject(err).optString("message") }.getOrNull().orEmpty()
                 if (code == 404) throw NoReleaseException()
                 val detail = if (code == 403 && message.contains("rate limit", ignoreCase = true)) {
-                    "GitHub API 请求过于频繁"
+                    texts.githubRateLimited
                 } else {
                     "HTTP $code" + if (message.isNotBlank()) " · $message" else ""
                 }
@@ -211,7 +231,7 @@ object Updater {
         onProgress: suspend (Float) -> Unit,
         mirrorPrefixes: List<String> = Mirrors.PREFIXES,
     ): DownloadResult {
-        var lastError = "未知错误"
+        var lastError = texts.unknownError
         for ((index, candidate) in candidateUrls(url, mirrorPrefixes).withIndex()) {
             if (index > 0) onProgress(0f)
             try {
@@ -225,7 +245,7 @@ object Updater {
                 lastError = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
             }
         }
-        throw IllegalStateException("下载失败：GitHub 与备用镜像均不可用（$lastError）")
+        throw IllegalStateException(texts.downloadFailedAllSources(lastError))
     }
 
     private suspend fun downloadOnce(
@@ -245,7 +265,7 @@ object Updater {
         }
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw IllegalStateException("下载失败（HTTP $code）")
+            if (code !in 200..299) throw IllegalStateException(texts.downloadHttpFailed(code))
             val total = conn.contentLengthLong
             var read = 0L
             var lastReport = 0L
@@ -266,7 +286,7 @@ object Updater {
             }
             if (total > 0 && read != total) {
                 part.delete()
-                throw IllegalStateException("下载不完整（$read / $total 字节）")
+                throw IllegalStateException(texts.downloadIncomplete(read, total))
             }
             onProgress(1f)
             target.delete()
@@ -284,9 +304,9 @@ object Updater {
     }
 
     private fun networkMessage(e: Throwable): String = when (e) {
-        is SocketTimeoutException -> "连接超时"
-        is UnknownHostException -> "无法解析域名"
-        is ConnectException -> "连接被拒绝"
+        is SocketTimeoutException -> texts.networkTimeout
+        is UnknownHostException -> texts.networkUnknownHost
+        is ConnectException -> texts.networkRefused
         else -> e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
     }
 }

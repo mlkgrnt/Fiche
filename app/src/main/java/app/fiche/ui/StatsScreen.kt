@@ -46,12 +46,16 @@ import androidx.compose.ui.unit.sp
 import app.fiche.data.DayActivity
 import app.fiche.data.ForecastDay
 import app.fiche.data.StudyStats
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 
 /**
  * 统计 tab: what was learned / reviewed today, how many reviews FSRS-6 has scheduled for the
  * next days, and a daily new-vs-review curve. All numbers come from local `revlogs` and card due
  * dates, aggregated off the main thread by `StudyStatsCalculator`.
  */
+private val s: FicheStrings @Composable get() = LocalStrings.current
+
 @Composable
 fun StatsScreen(controller: FicheController) {
     val colors = MaterialTheme.colorScheme
@@ -67,7 +71,7 @@ fun StatsScreen(controller: FicheController) {
         Column(Modifier.padding(horizontal = 20.dp)) {
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "统计",
+                text = s.statsTitle,
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.onBackground,
             )
@@ -83,16 +87,16 @@ fun StatsScreen(controller: FicheController) {
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("读不到统计", style = MaterialTheme.typography.titleLarge, color = colors.onBackground)
+                    Text(s.statsLoadErrorTitle, style = MaterialTheme.typography.titleLarge, color = colors.onBackground)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = ui.error ?: "未知错误",
+                        text = ui.error ?: s.unknownError,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(14.dp))
-                    Button(onClick = { controller.refreshStats() }, shape = RoundedCornerShape(14.dp)) { Text("重试") }
+                    Button(onClick = { controller.refreshStats() }, shape = RoundedCornerShape(14.dp)) { Text(s.retry) }
                 }
             }
 
@@ -101,15 +105,15 @@ fun StatsScreen(controller: FicheController) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item { StatsSectionLabel("今日") }
+                item { StatsSectionLabel(s.sectionToday) }
                 item { TodayCard(stats) }
-                item { StatsSectionLabel("未来复习预测") }
+                item { StatsSectionLabel(s.sectionForecast) }
                 item { ForecastCard(stats) }
-                item { StatsSectionLabel("学习曲线") }
+                item { StatsSectionLabel(s.sectionHistory) }
                 item { HistoryCard(stats) }
                 item {
                     Text(
-                        text = "统计只根据本机的复习记录与 FSRS-6 排程时间在本机计算，不会上传任何数据。",
+                        text = s.statsFootnote,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.outline,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
@@ -126,19 +130,19 @@ private fun TodayCard(stats: StudyStats) {
     Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-                BigStat("新学", stats.todayNew, "词", Modifier.weight(1f))
-                BigStat("复习", stats.todayReviewed, "词", Modifier.weight(1f))
-                BigStat("连续", stats.streakDays, "天", Modifier.weight(1f))
+                BigStat(s.statNew, stats.todayNew, s.unitWords, Modifier.weight(1f))
+                BigStat(s.statReview, stats.todayReviewed, s.unitWords, Modifier.weight(1f))
+                BigStat(s.statStreak, stats.streakDays, s.unitDays, Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "今日评分 ${stats.todayReps} 次 · 现在待复习 ${stats.dueNow} 张 · 待学新卡 ${stats.newAvailable} 张",
+                text = s.todayDetail(stats.todayReps, stats.dueNow, stats.newAvailable),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.onSurfaceVariant,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "累计已学 ${stats.totalLearned} 词 · 累计评分 ${stats.totalReviews} 次",
+                text = s.totalDetail(stats.totalLearned, stats.totalReviews),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.outline,
             )
@@ -180,13 +184,13 @@ private fun ForecastCard(stats: StudyStats) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "未来 $range 天",
+                    text = s.forecastTitle(range),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "预计复习 $total 张",
+                    text = s.forecastTotal(total),
                     style = MaterialTheme.typography.titleSmall,
                     color = colors.primary,
                 )
@@ -197,7 +201,7 @@ private fun ForecastCard(stats: StudyStats) {
                     FilterChip(
                         selected = range == option,
                         onClick = { range = option },
-                        label = { Text("$option 天") },
+                        label = { Text(s.daysChip(option)) },
                     )
                 }
             }
@@ -205,13 +209,13 @@ private fun ForecastCard(stats: StudyStats) {
             ForecastBars(days, showValues = range <= 14)
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth()) {
-                Text("今天", style = MaterialTheme.typography.bodySmall, color = colors.outline)
+                Text(s.todayLabel, style = MaterialTheme.typography.bodySmall, color = colors.outline)
                 Spacer(Modifier.weight(1f))
-                Text("+${range - 1} 天", style = MaterialTheme.typography.bodySmall, color = colors.outline)
+                Text(s.daysAfter(range - 1), style = MaterialTheme.typography.bodySmall, color = colors.outline)
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "按已学卡片的下次到期时间统计，已经过期的算在今天；待学新卡（${stats.newAvailable} 张）开始学习后才会进入预测。",
+                text = s.forecastFootnote(stats.newAvailable),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.outline,
             )
@@ -273,13 +277,13 @@ private fun HistoryCard(stats: StudyStats) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "近 $range 天",
+                    text = s.historyTitle(range),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "新学 $newTotal · 复习 $reviewTotal",
+                    text = s.historyTotals(newTotal, reviewTotal),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -290,33 +294,33 @@ private fun HistoryCard(stats: StudyStats) {
                     FilterChip(
                         selected = range == option,
                         onClick = { range = option },
-                        label = { Text("$option 天") },
+                        label = { Text(s.daysChip(option)) },
                     )
                 }
             }
             if (stats.totalReviews == 0) {
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "还没有复习记录。去卡组学几张，曲线就会在这里长出来。",
+                    text = s.historyEmpty,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
             } else {
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    LegendDot(colors.primary, "新学")
-                    LegendDot(colors.tertiary, "复习")
+                    LegendDot(colors.primary, s.legendNew)
+                    LegendDot(colors.tertiary, s.legendReview)
                     Spacer(Modifier.weight(1f))
                     val peak = days.maxOfOrNull { maxOf(it.newLearned, it.reviewed) } ?: 0
-                    Text("单日最高 $peak 词", style = MaterialTheme.typography.bodySmall, color = colors.outline)
+                    Text(s.historyPeak(peak), style = MaterialTheme.typography.bodySmall, color = colors.outline)
                 }
                 Spacer(Modifier.height(6.dp))
                 HistoryChart(days)
                 Spacer(Modifier.height(2.dp))
                 Row(Modifier.fillMaxWidth()) {
-                    Text("-${range - 1} 天", style = MaterialTheme.typography.bodySmall, color = colors.outline)
+                    Text(s.daysAgo(range - 1), style = MaterialTheme.typography.bodySmall, color = colors.outline)
                     Spacer(Modifier.weight(1f))
-                    Text("今天", style = MaterialTheme.typography.bodySmall, color = colors.outline)
+                    Text(s.todayLabel, style = MaterialTheme.typography.bodySmall, color = colors.outline)
                 }
             }
         }

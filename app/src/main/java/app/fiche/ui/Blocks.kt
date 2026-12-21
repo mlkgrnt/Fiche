@@ -55,8 +55,12 @@ import app.fiche.ui.theme.LocalCardTypography
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
 
 /** Renders a list of renderer [Block]s with native Compose primitives. */
+private val s: FicheStrings @Composable get() = LocalStrings.current
+
 @Composable
 fun BlocksView(blocks: List<Block>, mediaDir: File, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -219,7 +223,7 @@ fun MediaImage(src: String, alt: String?, mediaDir: File) {
         Surface(color = colors.surfaceVariant, shape = RoundedCornerShape(10.dp)) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                 Text(
-                    text = if (remote) "网络图片未加载" else "图片缺失",
+                    text = if (remote) s.imageRemoteMissing else s.imageMissing,
                     style = LocalCardTypography.current.labelSmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -275,10 +279,10 @@ fun AudioChip(name: String, mediaDir: File) {
                 },
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
             ) {
-                Text(if (playing) "■ 停止" else "▶ 播放", color = if (missing) colors.outline else colors.primary)
+                Text(if (playing) s.audioStop else s.audioPlay, color = if (missing) colors.outline else colors.primary)
             }
             Text(
-                text = if (missing) "音频缺失 · $fileName" else fileName,
+                text = if (missing) s.audioMissing(fileName) else fileName,
                 style = LocalCardTypography.current.bodySmall,
                 color = colors.onSurfaceVariant,
             )

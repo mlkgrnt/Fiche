@@ -35,13 +35,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.fiche.render.CardRenderer
+import app.fiche.render.RenderLabels
 import app.fiche.srs.IntervalPreview
 import app.fiche.srs.Rating
+import app.fiche.i18n.FicheStrings
+import app.fiche.i18n.LocalStrings
+
+private val s: FicheStrings @Composable get() = LocalStrings.current
 
 @Composable
 fun StudyScreen(controller: FicheController) {
     val ui = controller.study ?: return
     val colors = MaterialTheme.colorScheme
+    val strings = s
     val mediaDir = controller.mediaDir
     Column(
         Modifier
@@ -54,7 +60,7 @@ fun StudyScreen(controller: FicheController) {
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { controller.back() }) { Text("‹ 牌组") }
+            TextButton(onClick = { controller.back() }) { Text(s.studyBack) }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = ui.deckName.let { if (it.contains("::")) it.substringAfterLast("::") else it },
@@ -64,7 +70,7 @@ fun StudyScreen(controller: FicheController) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (ui.loading) "准备中" else "剩余 ${(ui.total - ui.index).coerceAtLeast(0)} / ${ui.total}",
+                    text = if (ui.loading) s.preparing else s.remaining((ui.total - ui.index).coerceAtLeast(0), ui.total),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
@@ -95,23 +101,23 @@ fun StudyScreen(controller: FicheController) {
             }
 
             ui.error != null -> CenteredMessage(
-                title = "打不开这个牌组",
+                title = s.cantOpenDeckTitle,
                 body = ui.error,
-                actionLabel = "返回牌组",
+                actionLabel = s.backToDecks,
                 onAction = { controller.back() },
             )
 
             ui.total == 0 -> CenteredMessage(
-                title = "现在没有到期的卡片",
-                body = "这一组都清完了。可以稍后再来，或者去导入新的 .apkg 牌组。",
-                actionLabel = "返回牌组",
+                title = s.noDueTitle,
+                body = s.noDueBody,
+                actionLabel = s.backToDecks,
                 onAction = { controller.back() },
             )
 
             ui.finished -> CenteredMessage(
-                title = "这一轮学完了",
-                body = "刚刚复习了 ${ui.reviewed} 张卡片，FSRS-6 已经排好下一次见面的时间。",
-                actionLabel = "返回牌组",
+                title = s.finishedTitle,
+                body = s.finishedBody(ui.reviewed),
+                actionLabel = s.backToDecks,
                 onAction = { controller.back() },
             )
 
@@ -119,6 +125,7 @@ fun StudyScreen(controller: FicheController) {
                 val card = ui.current
                 if (card != null) {
                     val render = remember(card.cardId, ui.revealed, card.content, ui.options) {
+                        RenderLabels.roleLabel = { r -> strings.roleLabel(r) }
                         CardRenderer.render(card.content, card.ord, ui.options)
                     }
                     Surface(
@@ -138,7 +145,7 @@ fun StudyScreen(controller: FicheController) {
                                 HorizontalDivider(color = colors.outlineVariant)
                                 Spacer(Modifier.height(18.dp))
                                 if (render.back.isEmpty()) {
-                                    Text("（这一面没有更多内容）", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                    Text(s.noMoreOnThisSide, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                                 } else {
                                     BlocksView(render.back, mediaDir)
                                 }
@@ -160,7 +167,7 @@ fun StudyScreen(controller: FicheController) {
                             modifier = Modifier.fillMaxWidth().height(54.dp),
                             shape = RoundedCornerShape(16.dp),
                         ) {
-                            Text("显示答案", style = MaterialTheme.typography.titleMedium)
+                            Text(s.showAnswer, style = MaterialTheme.typography.titleMedium)
                         }
                     } else {
                         Row(
@@ -206,8 +213,8 @@ private fun RatingButton(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(rating.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(preview?.label ?: " ", style = MaterialTheme.typography.bodySmall, color = accent.copy(alpha = 0.82f))
+            Text(s.ratingLabel(rating), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(preview?.let { s.interval(it.intervalMs) } ?: " ", style = MaterialTheme.typography.bodySmall, color = accent.copy(alpha = 0.82f))
         }
     }
 }
