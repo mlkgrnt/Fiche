@@ -1,0 +1,20 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.kotlin/
+research/
+.workbuddy/
+samples/media_src/
+/samples/out/
+/*.apkg
+
+# release signing material (never commit)
+keystore.properties
+*.keystore
+*.jks
+
+# local scratch / design inputs kept outside the repo copy
+flexi.apk
+/图标.svg

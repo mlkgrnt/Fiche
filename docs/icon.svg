@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <!-- 背景层：柔和奶油粉底 -->
+  <rect width="108" height="108" fill="#FFF0F5"/>
+
+  <!-- 装饰小圆点 -->
+  <circle cx="22" cy="30" r="3" fill="#FFD1DC"/>
+  <circle cx="86" cy="74" r="3.5" fill="#C7E9FB"/>
+  <circle cx="80" cy="24" r="2.2" fill="#FFE599"/>
+  <circle cx="28" cy="80" r="2.2" fill="#D8B4FE"/>
+
+  <!-- 后层卡片（降级虚线框，香芋紫） -->
+  <rect x="24" y="25" width="44" height="52" rx="9" transform="rotate(-7 46 51)"
+        fill="#EDE9FE" stroke="#8B7BC2" stroke-width="3" stroke-dasharray="6 4" stroke-linecap="round"/>
+
+  <!-- 前层主卡片（奶白 + 深紫灰粗圆边） -->
+  <g transform="rotate(4 60 58)">
+    <rect x="37" y="31" width="46" height="54" rx="10"
+          fill="#FFFFFF" stroke="#5B4B8A" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- 右下角小色块像素阶梯（薄荷绿，保留降级渲染的梗） -->
+    <rect x="69" y="71" width="7" height="7" rx="1.5" fill="#6EE7B7"/>
+    <rect x="61" y="75" width="7" height="7" rx="1.5" fill="#A7F3D0"/>
+
+    <!-- 卡面小标题条（蜜桃粉） -->
+    <rect x="46" y="44" width="22" height="6" rx="3" fill="#FF9EB5"/>
+
+    <!-- 两条释义骨架线（柔灰紫） -->
+    <rect x="46" y="55" width="28" height="4" rx="2" fill="#C4B5FD"/>
+    <rect x="46" y="63" width="18" height="4" rx="2" fill="#DDD6FE"/>
+
+    <!-- 卡片右上角高光小圆点 -->
+    <circle cx="72" cy="47" r="3" fill="#FDE68A"/>
+  </g>
+
+  <!-- 右上角可爱四角星 -->
+  <path d="M84 20 L86 26 L92 28 L86 30 L84 36 L82 30 L76 28 L82 26 Z"
+        fill="#FBBF24" stroke="#5B4B8A" stroke-width="1.8" stroke-linejoin="round"/>
+</svg>
+

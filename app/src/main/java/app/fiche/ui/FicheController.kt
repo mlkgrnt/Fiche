@@ -1,0 +1,996 @@
+package app.fiche.ui
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import app.fiche.BuildConfig
+import app.fiche.data.CardRecord
+import app.fiche.data.CustomIntervals
+import app.fiche.data.DeckSummary
+import app.fiche.data.FicheDb
+import app.fiche.data.FicheStore
+import app.fiche.data.ImportPreview
+import app.fiche.data.ImportResult
+import app.fiche.data.ImportSession
+import app.fiche.data.NoteRow
+import app.fiche.data.NoteTypeRecord
+import app.fiche.data.PackageConfig
+import app.fiche.data.PackageImporter
+import app.fiche.data.StudyCard
+import app.fiche.data.StudyOrder
+import app.fiche.render.CardDirection
+import app.fiche.render.FieldMapping
+import app.fiche.render.FieldRole
+import app.fiche.render.NoteContent
+import app.fiche.render.RenderOptions
+import app.fiche.srs.FsrsScheduler
+import app.fiche.srs.IntervalPreview
+import app.fiche.srs.Rating
+import app.fiche.ui.theme.CustomFontUi
+import app.fiche.ui.theme.loadCustomFontFamily
+import app.fiche.update.ReleaseInfo
+import app.fiche.update.Updater
+import java.io.BufferedOutputStream
+import java.io.File
+import java.util.Calendar
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("浅色"),
+    DARK("深色"),
+}
+
+/** Root destinations of the bottom navigation bar. */
+enum class AppTab(val label: String) {
+    DECKS("卡组"),
+    SETTINGS("设置"),
+}
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Study(val deckId: Long, val deckName: String) : Screen
+    data object Import : Screen
+    data object Browse : Screen
+    data class EditNote(val noteId: Long) : Screen
+    data object Settings : Screen
+    data class PackageSettings(val packageName: String) : Screen
+    data object Updates : Screen
+}
+
+data class HomeUi(
+    val loading: Boolean = true,
+    val decks: List<DeckSummary> = emptyList(),
+    val notes: Int = 0,
+    val cards: Int = 0,
+    val reviewedToday: Int = 0,
+    val totalReviews: Int = 0,
+)
+
+data class StudyUi(
+    val deckId: Long,
+    val deckName: String,
+    val loading: Boolean = true,
+    val error: String? = null,
+    val cards: List<StudyCard> = emptyList(),
+    val index: Int = 0,
+    val revealed: Boolean = false,
+    val previews: List<IntervalPreview> = emptyList(),
+    val reviewed: Int = 0,
+    val shownAtMs: Long = 0,
+    val options: RenderOptions = RenderOptions(),
+) {
+    val total: Int get() = cards.size
+    val current: StudyCard? get() = cards.getOrNull(index)
+    val finished: Boolean get() = !loading && error == null && index >= cards.size
+}
+
+data class ImportUi(
+    val stage: Stage = Stage.IDLE,
+    val fileName: String? = null,
+    val preview: ImportPreview? = null,
+    val mappings: Map<Long, FieldMapping> = emptyMap(),
+    val result: ImportResult? = null,
+    val error: String? = null,
+) {
+    enum class Stage { IDLE, COPYING, PARSING, READY, COMMITTING, DONE, ERROR }
+}
+
+data class BrowseUi(
+    val loading: Boolean = true,
+    val query: String = "",
+    val decks: List<DeckSummary> = emptyList(),
+    val searchResults: List<NoteRow> = emptyList(),
+    val expandedDecks: Set<Long> = emptySet(),
+    val notesByDeck: Map<Long, List<NoteRow>> = emptyMap(),
+    val loadingDecks: Set<Long> = emptySet(),
+)
+
+data class EditNoteUi(
+    val noteId: Long,
+    val loading: Boolean = true,
+    val note: NoteRow? = null,
+    val cards: List<CardRecord> = emptyList(),
+    val error: String? = null,
+)
+
+data class PackageSettingsUi(
+    val packageName: String,
+    val loading: Boolean = true,
+    val config: PackageConfig = PackageConfig(),
+    val noteTypes: List<NoteTypeRecord> = emptyList(),
+    val error: String? = null,
+)
+
+/** A downloaded update APK ready to be handed to the system package installer. */
+data class DownloadedUpdate(
+    val version: String,
+    val file: File,
+    val size: Long,
+)
+
+/** State of the in-app update check / download page. */
+data class UpdateUi(
+    val checking: Boolean = false,
+    val checked: Boolean = false,
+    val error: String? = null,
+    val release: ReleaseInfo? = null,
+    val hasUpdate: Boolean = false,
+    val downloading: Boolean = false,
+    val progress: Float = 0f,
+    val downloadError: String? = null,
+    val downloaded: DownloadedUpdate? = null,
+)
+
+/** App state holder: screens, study queue, import session, browser. All heavy work runs on IO. */
+class FicheController(private val appContext: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val helper = FicheDb(appContext)
+    private val store = FicheStore(helper)
+    private val importer = PackageImporter(
+        store = store,
+        workRoot = File(appContext.cacheDir, "apkg-work"),
+        mediaDir = File(appContext.filesDir, "media"),
+    )
+    private val intervalScheduler: FsrsScheduler
+        get() = FsrsScheduler(enableFuzzing = false, desiredRetention = 0.9, customIntervals = customIntervals.asMap())
+    private var session: ImportSession? = null
+    private val backStack = ArrayList<Screen>()
+
+    val mediaDir: File get() = importer.mediaDir
+
+    var themeMode by mutableStateOf(ThemeMode.SYSTEM)
+        private set
+    var customIntervals by mutableStateOf(CustomIntervals())
+        private set
+    var customFont by mutableStateOf<CustomFontUi?>(null)
+        private set
+    var screen by mutableStateOf<Screen>(Screen.Home)
+        private set
+
+    var home by mutableStateOf(HomeUi())
+        private set
+    var study by mutableStateOf<StudyUi?>(null)
+        private set
+    var importState by mutableStateOf(ImportUi())
+        private set
+    var browse by mutableStateOf(BrowseUi())
+        private set
+    var editNote by mutableStateOf<EditNoteUi?>(null)
+        private set
+    var packageSettings by mutableStateOf<PackageSettingsUi?>(null)
+        private set
+    var expandedHomePackages by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var backupMessage by mutableStateOf<String?>(null)
+        private set
+    var update by mutableStateOf(UpdateUi())
+        private set
+    var notice by mutableStateOf<String?>(null)
+        private set
+
+    val currentTab: AppTab get() = if (screen == Screen.Settings) AppTab.SETTINGS else AppTab.DECKS
+    val isRootTab: Boolean get() = screen == Screen.Home || screen == Screen.Settings
+
+    init {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val mode = runCatching { ThemeMode.valueOf(store.getSetting(KEY_THEME) ?: ThemeMode.SYSTEM.name) }
+                    .getOrDefault(ThemeMode.SYSTEM)
+                val expanded = runCatching {
+                    FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED)).toSet()
+                }.getOrDefault(emptySet())
+                val intervals = FicheStore.decodeCustomIntervals(store.getSetting(KEY_INTERVALS))
+                val (font, fontFallback) = loadStoredFont()
+                LoadedState(mode, expanded, intervals, font, fontFallback)
+            }
+            themeMode = loaded.mode
+            expandedHomePackages = loaded.expanded
+            customIntervals = loaded.intervals
+            customFont = loaded.font
+            if (loaded.fontFallback) notice = "字体文件无法读取，已回退为系统默认字体"
+            refreshHome()
+        }
+    }
+
+    private data class LoadedState(
+        val mode: ThemeMode,
+        val expanded: Set<String>,
+        val intervals: CustomIntervals,
+        val font: CustomFontUi?,
+        val fontFallback: Boolean,
+    )
+
+    fun close() {
+        scope.cancel()
+        runCatching { session?.close() }
+        session = null
+    }
+
+    // ------------------------------------------------------------------ navigation
+
+    private fun navigate(target: Screen) {
+        backStack.add(screen)
+        screen = target
+    }
+
+    fun back() {
+        val previous = backStack.removeLastOrNull() ?: return
+        screen = previous
+        when (previous) {
+            Screen.Home, Screen.Settings -> refreshHome()
+            Screen.Browse -> reloadBrowse()
+            is Screen.EditNote -> reloadEdit(previous.noteId)
+            is Screen.PackageSettings -> reloadPackageSettings(previous.packageName)
+            else -> Unit
+        }
+    }
+
+    fun goHome() {
+        backStack.clear()
+        screen = Screen.Home
+        refreshHome()
+    }
+
+    /** Switches between the two root tabs; pushed screens (study, browse…) are dropped. */
+    fun selectTab(tab: AppTab) {
+        val root = when (tab) {
+            AppTab.DECKS -> Screen.Home
+            AppTab.SETTINGS -> Screen.Settings
+        }
+        if (screen == root) {
+            refreshHome()
+            return
+        }
+        backStack.clear()
+        screen = root
+        refreshHome()
+    }
+
+    // ------------------------------------------------------------------ home
+
+    fun refreshHome() {
+        scope.launch {
+            val ui = runCatching {
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    HomeUi(
+                        loading = false,
+                        decks = store.decks(now),
+                        notes = store.noteCount(),
+                        cards = store.cardCount(),
+                        reviewedToday = store.reviewedSince(startOfToday()),
+                        totalReviews = store.reviewedSince(0),
+                    )
+                }
+            }.getOrElse { error ->
+                HomeUi(loading = false).also { notice = "读取数据失败：${error.message}" }
+            }
+            home = ui
+        }
+    }
+
+    fun toggleHomePackage(packageName: String) {
+        val next = if (packageName in expandedHomePackages) {
+            expandedHomePackages - packageName
+        } else {
+            expandedHomePackages + packageName
+        }
+        expandedHomePackages = next
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { store.setSetting(KEY_HOME_EXPANDED, FicheStore.encodeStringArray(next.toList())) }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ study
+
+    fun openStudy(deckId: Long, deckName: String) {
+        navigate(Screen.Study(deckId, deckName))
+        study = StudyUi(deckId = deckId, deckName = deckName, loading = true)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val resolvedName = store.deckName(deckId) ?: deckName
+                    val config = store.packageConfig(resolvedName.substringBefore("::"))
+                    val due = store.dueCards(deckId, System.currentTimeMillis())
+                    val ordered = if (config.order == StudyOrder.SHUFFLED) due.shuffled() else due
+                    Triple(resolvedName, ordered, config.renderOptions())
+                }
+            }.onSuccess { (resolvedName, cards, options) ->
+                study = StudyUi(
+                    deckId = deckId, deckName = resolvedName, loading = false,
+                    cards = cards, shownAtMs = System.currentTimeMillis(), options = options,
+                )
+            }.onFailure { error ->
+                study = StudyUi(deckId, deckName, loading = false, error = error.message ?: "读取卡片失败")
+            }
+        }
+    }
+
+    fun reveal() {
+        val ui = study ?: return
+        val card = ui.current ?: return
+        if (ui.revealed || ui.loading) return
+        val now = System.currentTimeMillis()
+        study = ui.copy(
+            revealed = true,
+            previews = intervalScheduler.preview(card.srs, now),
+            shownAtMs = now,
+        )
+    }
+
+    fun rate(rating: Rating) {
+        val ui = study ?: return
+        val card = ui.current ?: return
+        if (!ui.revealed) return
+        val now = System.currentTimeMillis()
+        val outcome = intervalScheduler.review(card.srs, rating, now, durationMs = (now - ui.shownAtMs).coerceAtLeast(0))
+        study = ui.copy(
+            cards = ui.cards.toMutableList().also { it[ui.index] = card.copy(srs = outcome.card) },
+            index = ui.index + 1,
+            revealed = false,
+            previews = emptyList(),
+            reviewed = ui.reviewed + 1,
+            shownAtMs = now,
+        )
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.recordReview(card.cardId, outcome.card, outcome.log) }
+            }.onFailure { notice = "保存复习记录失败：${it.message}" }
+        }
+    }
+
+    // ------------------------------------------------------------------ import
+
+    fun startImportFromUri(uri: Uri) {
+        navigate(Screen.Import)
+        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "import.apkg"
+        importState = ImportUi(stage = ImportUi.Stage.COPYING, fileName = displayName)
+        scope.launch {
+            val cacheFile = File(appContext.cacheDir, "import-${System.currentTimeMillis()}.apkg")
+            val opened = runCatching {
+                withContext(Dispatchers.IO) {
+                    val input = appContext.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
+                    input.use { source -> cacheFile.outputStream().use { source.copyTo(it) } }
+                }
+            }
+            if (opened.isFailure) {
+                importState = ImportUi(
+                    stage = ImportUi.Stage.ERROR, fileName = displayName,
+                    error = opened.exceptionOrNull()?.message ?: "读取文件失败",
+                )
+                return@launch
+            }
+            importState = ImportUi(stage = ImportUi.Stage.PARSING, fileName = displayName)
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    session?.close()
+                    val newSession = importer.open(cacheFile, displayName)
+                    session = newSession
+                    newSession.preview()
+                }
+            }
+            cacheFile.delete()
+            result.onSuccess { preview ->
+                importState = ImportUi(
+                    stage = ImportUi.Stage.READY,
+                    fileName = displayName,
+                    preview = preview,
+                    mappings = preview.noteTypes.associate { it.id to it.mapping },
+                )
+            }.onFailure { error ->
+                importState = ImportUi(
+                    stage = ImportUi.Stage.ERROR,
+                    fileName = displayName,
+                    error = error.message ?: "解析失败：不是有效的 .apkg 文件",
+                )
+            }
+        }
+    }
+
+    fun updateImportMapping(noteTypeId: Long, mapping: FieldMapping) {
+        importState = importState.copy(mappings = importState.mappings + (noteTypeId to mapping))
+    }
+
+    fun commitImport() {
+        val current = importState
+        val active = session ?: return
+        if (current.stage != ImportUi.Stage.READY) return
+        importState = current.copy(stage = ImportUi.Stage.COMMITTING)
+        val mappings = current.mappings
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { active.commit(mappings) }
+            }.onSuccess { result ->
+                runCatching { session?.close() }
+                session = null
+                importState = importState.copy(stage = ImportUi.Stage.DONE, result = result)
+                refreshHome()
+            }.onFailure { error ->
+                importState = importState.copy(stage = ImportUi.Stage.ERROR, error = error.message ?: "写入数据库失败")
+            }
+        }
+    }
+
+    fun cancelImport() {
+        if (importState.stage == ImportUi.Stage.COMMITTING) return
+        runCatching { session?.close() }
+        session = null
+        importState = ImportUi()
+        back()
+    }
+
+    // ------------------------------------------------------------------ browse & edit
+
+    fun openBrowse() {
+        navigate(Screen.Browse)
+        browse = BrowseUi(loading = true)
+        reloadBrowse()
+    }
+
+    private fun reloadBrowse() {
+        val snapshotQuery = browse.query
+        val expandedDecks = browse.expandedDecks
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val decks = store.decks(System.currentTimeMillis())
+                    val results = if (snapshotQuery.isNotBlank()) store.searchNotes(null, snapshotQuery) else emptyList()
+                    val byDeck = expandedDecks.associateWith { store.notesInDeck(it) }
+                    Triple(decks, results, byDeck)
+                }
+            }
+            if (browse.query != snapshotQuery) return@launch
+            result.onSuccess { (decks, results, byDeck) ->
+                browse = browse.copy(
+                    loading = false,
+                    decks = decks,
+                    searchResults = results,
+                    notesByDeck = browse.notesByDeck + byDeck,
+                    loadingDecks = browse.loadingDecks - expandedDecks,
+                )
+            }.onFailure {
+                browse = browse.copy(loading = false)
+            }
+        }
+    }
+
+    fun setBrowseQuery(query: String) {
+        if (browse.query == query) return
+        browse = browse.copy(query = query)
+        reloadBrowse()
+    }
+
+    fun toggleBrowseDeck(deckId: Long) {
+        val expanded = browse.expandedDecks
+        if (deckId in expanded) {
+            browse = browse.copy(expandedDecks = expanded - deckId)
+            return
+        }
+        browse = browse.copy(expandedDecks = expanded + deckId, loadingDecks = browse.loadingDecks + deckId)
+        scope.launch {
+            val notes = runCatching { withContext(Dispatchers.IO) { store.notesInDeck(deckId) } }.getOrNull()
+            if (notes == null) {
+                notice = "读取这个牌组的笔记失败"
+                browse = browse.copy(
+                    expandedDecks = browse.expandedDecks - deckId,
+                    loadingDecks = browse.loadingDecks - deckId,
+                )
+            } else {
+                browse = browse.copy(
+                    notesByDeck = browse.notesByDeck + (deckId to notes),
+                    loadingDecks = browse.loadingDecks - deckId,
+                )
+            }
+        }
+    }
+
+    fun openNote(noteId: Long) {
+        navigate(Screen.EditNote(noteId))
+        editNote = EditNoteUi(noteId = noteId, loading = true)
+        reloadEdit(noteId)
+    }
+
+    private fun reloadEdit(noteId: Long) {
+        scope.launch {
+            val ui = runCatching {
+                withContext(Dispatchers.IO) {
+                    val note = store.noteById(noteId)
+                    EditNoteUi(
+                        noteId = noteId,
+                        loading = false,
+                        note = note,
+                        cards = store.cardsOfNote(noteId),
+                        error = if (note == null) "这条笔记已经不存在了" else null,
+                    )
+                }
+            }.getOrElse { EditNoteUi(noteId = noteId, loading = false, error = it.message ?: "读取失败") }
+            if (editNote?.noteId == noteId) editNote = ui
+        }
+    }
+
+    fun saveNote(noteId: Long, content: NoteContent, tags: List<String>) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.updateNoteContent(noteId, content, tags.joinToString(" ")) }
+            }.onSuccess {
+                back()
+            }.onFailure { notice = "保存失败：${it.message}" }
+        }
+    }
+
+    fun deleteNote(noteId: Long) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.deleteNote(noteId) }
+            }.onSuccess {
+                back()
+            }.onFailure { notice = "删除失败：${it.message}" }
+        }
+    }
+
+    fun resetCardProgress(cardId: Long, noteId: Long) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.resetCard(cardId, System.currentTimeMillis()) }
+            }.onSuccess { reloadEdit(noteId) }
+                .onFailure { notice = "重置失败：${it.message}" }
+        }
+    }
+
+    // ------------------------------------------------------------------ package settings
+
+    fun openPackageSettings(packageName: String) {
+        navigate(Screen.PackageSettings(packageName))
+        packageSettings = PackageSettingsUi(packageName = packageName, loading = true)
+        reloadPackageSettings(packageName)
+    }
+
+    private fun reloadPackageSettings(packageName: String) {
+        scope.launch {
+            val ui = runCatching {
+                withContext(Dispatchers.IO) {
+                    PackageSettingsUi(
+                        packageName = packageName,
+                        loading = false,
+                        config = store.packageConfig(packageName),
+                        noteTypes = store.noteTypes(packageName),
+                    )
+                }
+            }.getOrElse { PackageSettingsUi(packageName, loading = false, error = it.message ?: "读取设置失败") }
+            if (packageSettings?.packageName == packageName) packageSettings = ui
+        }
+    }
+
+    private fun updatePackageConfig(transform: (PackageConfig) -> PackageConfig) {
+        val ui = packageSettings ?: return
+        var next = transform(ui.config)
+        // A custom face must keep at least one field on each side.
+        if (next.frontKeys.isEmpty()) next = next.copy(frontKeys = ui.config.frontKeys)
+        if (next.backKeys.isEmpty()) next = next.copy(backKeys = ui.config.backKeys)
+        if (next == ui.config) {
+            notice = "卡面和答案至少各保留一个字段"
+            return
+        }
+        packageSettings = ui.copy(config = next)
+        val pkg = ui.packageName
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.savePackageConfig(pkg, next) }
+            }.onFailure { notice = "保存设置失败：${it.message}" }
+        }
+    }
+
+    fun setPackageOrder(order: StudyOrder) = updatePackageConfig { it.copy(order = order) }
+
+    fun setPackageDirection(direction: CardDirection) = updatePackageConfig { cfg ->
+        if (cfg.customFields) {
+            cfg.copy(direction = direction)
+        } else {
+            cfg.copy(
+                direction = direction,
+                frontKeys = PackageConfig.defaultFront(direction),
+                backKeys = PackageConfig.defaultBack(direction),
+            )
+        }
+    }
+
+    fun setCustomFields(enabled: Boolean) = updatePackageConfig { cfg ->
+        // Custom fields stay visible on the answer side by default, matching the automatic layout.
+        val customIds = packageSettings?.noteTypes.orEmpty()
+            .flatMap { it.mapping.customFields }
+            .mapTo(LinkedHashSet()) { it.id }
+        cfg.copy(
+            customFields = enabled,
+            frontKeys = PackageConfig.defaultFront(cfg.direction),
+            backKeys = PackageConfig.defaultBack(cfg.direction) + customIds,
+        )
+    }
+
+    fun toggleFrontKey(key: String) = updatePackageConfig { cfg ->
+        cfg.copy(frontKeys = toggleKey(cfg.frontKeys, key))
+    }
+
+    fun toggleBackKey(key: String) = updatePackageConfig { cfg ->
+        cfg.copy(backKeys = toggleKey(cfg.backKeys, key))
+    }
+
+    private fun toggleKey(current: Set<String>, key: String): Set<String> =
+        if (key in current) current - key else current + key
+
+    fun applyNoteTypeMapping(noteTypeId: Long, mapping: FieldMapping) {
+        val pkg = packageSettings?.packageName ?: return
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { store.applyNoteTypeMapping(noteTypeId, mapping) }
+            }.onSuccess { count ->
+                notice = "已按新映射重写 $count 条笔记"
+                reloadPackageSettings(pkg)
+            }.onFailure { notice = "应用映射失败：${it.message}" }
+        }
+    }
+
+    // ------------------------------------------------------------------ deck-wide actions
+
+    /** Marks every (non-suspended) card of a deck as Easy: new schedules, no review logs. */
+    fun markDeckMastered(deckId: Long, deckName: String) {
+        val srs = intervalScheduler
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    val cards = store.cardsInDeck(deckId).filterNot { it.suspended }
+                    val updates = cards.map { it.cardId to srs.review(it.srs, Rating.EASY, now).card }
+                    store.updateCardSchedules(updates)
+                    updates.size
+                }
+            }
+            result.onSuccess { count ->
+                notice = if (count == 0) {
+                    "「${leafName(deckName)}」没有可标记的卡片"
+                } else {
+                    "已将「${leafName(deckName)}」的 $count 张卡片标为已学会"
+                }
+                refreshHome()
+            }.onFailure { notice = "操作失败：${it.message}" }
+        }
+    }
+
+    /** Puts every card of a deck back to brand-new, keeping review history. */
+    fun resetDeckProgress(deckId: Long, deckName: String) {
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { store.resetDeck(deckId, System.currentTimeMillis()) }
+            }
+            result.onSuccess { count ->
+                notice = "已重置「${leafName(deckName)}」的 $count 张卡片进度"
+                refreshHome()
+            }.onFailure { notice = "重置失败：${it.message}" }
+        }
+    }
+
+    private fun leafName(deckName: String): String = deckName.substringAfterLast("::")
+
+    // ------------------------------------------------------------------ settings & backup
+
+    fun chooseTheme(mode: ThemeMode) {
+        themeMode = mode
+        scope.launch { withContext(Dispatchers.IO) { store.setSetting(KEY_THEME, mode.name) } }
+    }
+
+    // ------------------------------------------------------------------ custom font
+
+    private val fontsDir: File get() = File(appContext.filesDir, "fonts")
+    private val customFontFile: File get() = File(fontsDir, "custom_font")
+
+    /** Reads the persisted custom font; missing or corrupt files are removed and reported for fallback. */
+    private fun loadStoredFont(): Pair<CustomFontUi?, Boolean> {
+        val name = store.getSetting(KEY_FONT).orEmpty()
+        if (name.isBlank()) return null to false
+        val file = customFontFile
+        val family = if (file.isFile) loadCustomFontFamily(file) else null
+        if (family == null) {
+            runCatching { file.delete() }
+            runCatching { store.setSetting(KEY_FONT, "") }
+            return null to true
+        }
+        return CustomFontUi(name, family) to false
+    }
+
+    /**
+     * Imports a font file chosen with SAF. Invalid files (or ones that fail to parse) clear the
+     * custom font and fall back to the system default font.
+     */
+    fun importCustomFont(uri: Uri) {
+        val displayName = queryDisplayName(uri) ?: uri.lastPathSegment?.substringAfterLast('/') ?: "自定义字体"
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    fontsDir.mkdirs()
+                    val pending = File(fontsDir, "pending_font")
+                    val input = appContext.contentResolver.openInputStream(uri) ?: error("无法读取所选文件")
+                    input.use { src ->
+                        pending.outputStream().use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val n = src.read(buffer)
+                                if (n < 0) break
+                                total += n
+                                if (total > MAX_FONT_BYTES) error("字体文件超过 32 MB")
+                                out.write(buffer, 0, n)
+                            }
+                        }
+                    }
+                    val family = loadCustomFontFamily(pending)
+                    if (family == null) {
+                        pending.delete()
+                        error("字体文件无法解析")
+                    }
+                    val target = customFontFile
+                    target.delete()
+                    if (!pending.renameTo(target)) {
+                        pending.copyTo(target, overwrite = true)
+                        pending.delete()
+                    }
+                    store.setSetting(KEY_FONT, displayName)
+                    CustomFontUi(displayName, family)
+                }
+            }
+            result.onSuccess { font ->
+                customFont = font
+                notice = "已应用字体「${font.name}」"
+            }.onFailure { error ->
+                // Any failure falls back to the system default font.
+                withContext(Dispatchers.IO) {
+                    runCatching { File(fontsDir, "pending_font").delete() }
+                    runCatching { customFontFile.delete() }
+                    runCatching { store.setSetting(KEY_FONT, "") }
+                }
+                customFont = null
+                val reason = error.message?.takeIf { it.isNotBlank() } ?: "无法读取文件"
+                notice = "字体无法使用（$reason），已回退为系统默认字体"
+            }
+        }
+    }
+
+    fun clearCustomFont() {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { customFontFile.delete() }
+                runCatching { store.setSetting(KEY_FONT, "") }
+            }
+            customFont = null
+            notice = "已恢复系统默认字体"
+        }
+    }
+
+    fun setCustomIntervalsEnabled(enabled: Boolean) = updateCustomIntervals(customIntervals.copy(enabled = enabled))
+
+    fun setCustomInterval(rating: Rating, seconds: Long) = updateCustomIntervals(customIntervals.withSeconds(rating, seconds))
+
+    private fun updateCustomIntervals(next: CustomIntervals) {
+        if (next == customIntervals) return
+        customIntervals = next
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { store.setSetting(KEY_INTERVALS, FicheStore.encodeCustomIntervals(next)) }
+            }
+        }
+    }
+
+    fun exportBackup(uri: Uri) {
+        backupMessage = "正在打包数据库与媒体…"
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { writeBackup(uri) } }
+            backupMessage = result.fold(
+                onSuccess = { files -> "已导出备份（$files 个文件）" },
+                onFailure = { error -> "导出失败：${error.message}" },
+            )
+        }
+    }
+
+    private fun writeBackup(uri: Uri): Int {
+        val snapshot = File(appContext.cacheDir, "backup-${System.currentTimeMillis()}.sqlite")
+        try {
+            helper.writableDatabase.execSQL("VACUUM INTO '${snapshot.absolutePath.replace("'", "''")}'")
+            val raw = appContext.contentResolver.openOutputStream(uri) ?: error("无法写入所选位置")
+            raw.use { out ->
+                ZipOutputStream(BufferedOutputStream(out)).use { zip ->
+                    fun put(name: String, file: File) {
+                        zip.putNextEntry(ZipEntry(name))
+                        file.inputStream().buffered().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
+                    put("fiche.db", snapshot)
+                    var files = 1
+                    mediaDir.listFiles()?.filter { it.isFile }?.forEach { file ->
+                        put("media/${file.name}", file)
+                        files++
+                    }
+                    return files
+                }
+            }
+        } finally {
+            snapshot.delete()
+        }
+    }
+
+    fun wipeAllData() {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    store.wipeAll()
+                    mediaDir.listFiles()?.forEach { it.delete() }
+                }
+            }.onSuccess {
+                refreshHome()
+            }.onFailure { notice = "清空失败：${it.message}" }
+        }
+    }
+
+    fun clearNotice() {
+        notice = null
+    }
+
+    fun clearBackupMessage() {
+        backupMessage = null
+    }
+
+    fun postNotice(message: String) {
+        notice = message
+    }
+
+    // ------------------------------------------------------------------ updates (GitHub Releases)
+
+    val appVersion: String get() = BuildConfig.VERSION_NAME
+
+    fun openUpdates() {
+        navigate(Screen.Updates)
+    }
+
+    fun checkForUpdates() {
+        if (update.checking || update.downloading) return
+        update = update.copy(checking = true, error = null)
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) { Updater.checkLatest(BuildConfig.VERSION_NAME) }
+            }
+            update = result.fold(
+                onSuccess = { check ->
+                    update.copy(
+                        checking = false,
+                        checked = true,
+                        error = null,
+                        release = check.release,
+                        hasUpdate = check.hasUpdate,
+                    )
+                },
+                onFailure = { error ->
+                    update.copy(checking = false, checked = true, error = error.message ?: "检查更新失败")
+                },
+            )
+        }
+    }
+
+    fun downloadUpdate() {
+        val ui = update
+        val release = ui.release ?: return
+        val url = release.apkUrl ?: return
+        if (ui.downloading) return
+        val fileName = (release.apkName ?: "fiche-${release.version}.apk")
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+        val target = File(File(appContext.filesDir, "updates"), fileName.ifBlank { "fiche-update.apk" })
+        update = ui.copy(downloading = true, progress = 0f, downloadError = null, downloaded = null)
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val existingOk = target.isFile && target.length() > 0 &&
+                        (release.apkSize <= 0L || target.length() == release.apkSize)
+                    val size = if (existingOk) {
+                        target.length()
+                    } else {
+                        Updater.downloadApk(url, target, Updater.userAgent(BuildConfig.VERSION_NAME)) { p ->
+                            withContext(Dispatchers.Main.immediate) {
+                                update = update.copy(progress = p)
+                            }
+                        }
+                    }
+                    DownloadedUpdate(release.version, target, size)
+                }
+            }
+            result.onSuccess { downloaded ->
+                update = update.copy(
+                    downloading = false,
+                    progress = 1f,
+                    downloaded = downloaded,
+                    downloadError = null,
+                )
+            }.onFailure { error ->
+                update = update.copy(downloading = false, downloadError = error.message ?: "下载失败")
+            }
+        }
+    }
+
+    /** Hands the downloaded APK to the system package installer (asks for install permission first). */
+    fun installDownloadedUpdate() {
+        val downloaded = update.downloaded ?: return
+        if (!appContext.packageManager.canRequestPackageInstalls()) {
+            val settings = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${appContext.packageName}"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { appContext.startActivity(settings) }
+                .onFailure { notice = "无法打开安装权限设置：${it.message}" }
+            notice = "请允许 Fiche 安装未知应用，返回后再点「安装更新」"
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.files", downloaded.file)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            appContext.startActivity(intent)
+        }.onFailure { notice = "无法启动系统安装器：${it.message}" }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun queryDisplayName(uri: Uri): String? = runCatching {
+        appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    private fun startOfToday(): Long = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private companion object {
+        const val KEY_THEME = "theme_mode"
+        const val KEY_HOME_EXPANDED = "home_expanded"
+        const val KEY_INTERVALS = "custom_intervals"
+        const val KEY_FONT = "custom_font"
+        const val MAX_FONT_BYTES = 32L * 1024 * 1024
+    }
+}
