@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.fiche.BuildConfig
 import app.fiche.R
@@ -241,9 +242,11 @@ private fun ReleaseCard(
             if (release.notes.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = release.notes.trim().take(1500),
+                    text = notesPreview(release.notes),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurface,
+                    maxLines = 12,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             val apkUrl = release.apkUrl
@@ -326,4 +329,25 @@ private fun formatSize(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> "%.1f KB".format(bytes / 1024.0)
     else -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+}
+
+/** Strips the most common Markdown markers from a GitHub release body and caps its length. */
+private fun notesPreview(raw: String, maxChars: Int = 700): String {
+    val heading = Regex("^#{1,6}\\s*")
+    val bullet = Regex("^[-*+]\\s+")
+    val link = Regex("\\[([^\\]]+)]\\([^)]+\\)")
+    val cleaned = raw.lineSequence()
+        .map { line ->
+            line.trim()
+                .replace(heading, "")
+                .replace(bullet, "· ")
+                .replace(link, "$1")
+                .replace("**", "")
+                .replace("__", "")
+                .replace("`", "")
+        }
+        .joinToString("\n")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+    return if (cleaned.length <= maxChars) cleaned else cleaned.take(maxChars).trimEnd() + "\n…"
 }
