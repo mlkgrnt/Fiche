@@ -34,7 +34,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.fiche.render.Block
+import app.fiche.render.CardLayout
 import app.fiche.render.CardRenderer
+import app.fiche.render.ChoiceOption
+import app.fiche.render.Inline
 import app.fiche.render.RenderLabels
 import app.fiche.srs.IntervalPreview
 import app.fiche.srs.Rating
@@ -124,6 +128,7 @@ fun StudyScreen(controller: FicheController) {
             else -> {
                 val card = ui.current
                 if (card != null) {
+                    val choice = if (card.content.layout == CardLayout.CHOICE) card.content.choice else null
                     val render = remember(card.cardId, ui.revealed, card.content, ui.options) {
                         RenderLabels.roleLabel = { r -> strings.roleLabel(r) }
                         CardRenderer.render(card.content, card.ord, ui.options)
@@ -139,35 +144,88 @@ fun StudyScreen(controller: FicheController) {
                                 .verticalScroll(rememberScrollState())
                                 .padding(22.dp),
                         ) {
-                            BlocksView(render.front, mediaDir)
-                            if (ui.revealed) {
-                                Spacer(Modifier.height(18.dp))
-                                HorizontalDivider(color = colors.outlineVariant)
-                                Spacer(Modifier.height(18.dp))
-                                if (render.back.isEmpty()) {
-                                    Text(s.noMoreOnThisSide, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                                } else {
-                                    BlocksView(render.back, mediaDir)
-                                }
-                                if (card.tags.isNotEmpty()) {
-                                    Spacer(Modifier.height(18.dp))
-                                    Text(
-                                        text = card.tags.joinToString("  ") { "#$it" },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.outline,
+                            if (choice != null) {
+                                val stem = render.front.takeWhile { it !is Block.Choice }
+                                val extras = render.back.drop(stem.size + choice.options.size)
+                                BlocksView(stem, mediaDir)
+                                if (stem.isNotEmpty()) Spacer(Modifier.height(12.dp))
+                                Text(
+                                    text = if (choice.multiple) s.choiceMultipleHint else s.choiceHint,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                for ((index, option) in choice.options.withIndex()) {
+                                    ChoiceRow(
+                                        option = option,
+                                        selected = index in ui.choiceSelection,
+                                        revealed = ui.revealed,
+                                        isCorrect = index in choice.correctIndices,
+                                        onClick = { controller.toggleChoice(index) },
+                                        mediaDir = mediaDir,
                                     )
+                                    Spacer(Modifier.height(8.dp))
                                 }
+                                if (ui.revealed) {
+                                    val answer = choice.correctIndices.sorted().joinToString("、") { i ->
+                                        choice.options.getOrNull(i)?.label ?: ""
+                                    }
+                                    val correct = ui.choiceCorrect == true
+                                    Text(
+                                        text = strings.choiceResult(correct, answer),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (correct) colors.primary else colors.error,
+                                    )
+                                    if (extras.isNotEmpty()) {
+                                        Spacer(Modifier.height(14.dp))
+                                        HorizontalDivider(color = colors.outlineVariant)
+                                        Spacer(Modifier.height(14.dp))
+                                        BlocksView(extras, mediaDir)
+                                    }
+                                }
+                            } else {
+                                BlocksView(render.front, mediaDir)
+                                if (ui.revealed) {
+                                    Spacer(Modifier.height(18.dp))
+                                    HorizontalDivider(color = colors.outlineVariant)
+                                    Spacer(Modifier.height(18.dp))
+                                    if (render.back.isEmpty()) {
+                                        Text(s.noMoreOnThisSide, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                    } else {
+                                        BlocksView(render.back, mediaDir)
+                                    }
+                                }
+                            }
+                            if (ui.revealed && card.tags.isNotEmpty()) {
+                                Spacer(Modifier.height(18.dp))
+                                Text(
+                                    text = card.tags.joinToString("  ") { "#$it" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.outline,
+                                )
                             }
                         }
                     }
                     Spacer(Modifier.height(14.dp))
                     if (!ui.revealed) {
-                        Button(
-                            onClick = { controller.reveal() },
-                            modifier = Modifier.fillMaxWidth().height(54.dp),
-                            shape = RoundedCornerShape(16.dp),
-                        ) {
-                            Text(s.showAnswer, style = MaterialTheme.typography.titleMedium)
+                        if (choice != null) {
+                            Button(
+                                onClick = { controller.submitChoice() },
+                                enabled = ui.choiceSelection.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                Text(s.choiceSubmit, style = MaterialTheme.typography.titleMedium)
+                            }
+                        } else {
+                            Button(
+                                onClick = { controller.reveal() },
+                                modifier = Modifier.fillMaxWidth().height(54.dp),
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                Text(s.showAnswer, style = MaterialTheme.typography.titleMedium)
+                            }
                         }
                     } else {
                         Row(
@@ -186,6 +244,81 @@ fun StudyScreen(controller: FicheController) {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceRow(
+    option: ChoiceOption,
+    selected: Boolean,
+    revealed: Boolean,
+    isCorrect: Boolean,
+    onClick: () -> Unit,
+    mediaDir: java.io.File,
+) {
+    val colors = MaterialTheme.colorScheme
+    val showCorrect = revealed && isCorrect
+    val showWrong = revealed && selected && !isCorrect
+    val accent = when {
+        showCorrect -> colors.primary
+        showWrong -> colors.error
+        selected -> colors.primary
+        else -> colors.outlineVariant
+    }
+    val container = when {
+        showCorrect -> colors.primaryContainer.copy(alpha = 0.7f)
+        showWrong -> colors.errorContainer.copy(alpha = 0.7f)
+        selected -> colors.primaryContainer.copy(alpha = 0.4f)
+        else -> colors.surfaceContainerHigh
+    }
+    Surface(
+        onClick = onClick,
+        enabled = !revealed,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = container,
+        contentColor = colors.onSurface,
+        border = BorderStroke(if (selected || showCorrect || showWrong) 1.5.dp else 1.dp, accent),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                color = accent.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.width(34.dp).height(34.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (showWrong) colors.error else colors.primary,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                BlocksView(
+                    listOf(Block.Paragraph(listOf(Inline.Text(option.text)))),
+                    mediaDir,
+                )
+            }
+            if (revealed) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        showCorrect -> "✓"
+                        showWrong -> "✕"
+                        else -> ""
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (showWrong) colors.error else colors.primary,
+                )
             }
         }
     }

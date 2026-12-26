@@ -409,6 +409,34 @@ interface FicheStrings : UpdateTexts {
     val allowInstallUnknownApps: String
     fun installerLaunchFailed(reason: String): String
 
+    // ------------------------------------------------------------------ v1.1: package switching, choices, Anki transfer & cloud backup
+
+    /** Filter label meaning "all packages" when several packages exist. */
+    val allPackages: String
+    val choiceHint: String
+    val choiceMultipleHint: String
+    val choiceSubmit: String
+    fun choiceResult(correct: Boolean, answer: String): String
+    val statProgressImported: String
+    val statReviewsAdded: String
+    val ficheProgressBadge: String
+    val restoreBackupButton: String
+    val exportAnkiButton: String
+    val exportAnkiHint: String
+    val exportPackageAnkiButton: String
+    fun ankiExported(cards: Int, reviews: Int): String
+    val restorePreparing: String
+    val restoreConfirmTitle: String
+    fun restoreConfirmBody(packages: Int, cards: Int, reviews: Int): String
+    val restoreConfirm: String
+    fun restoreDone(cards: Int, reviews: Int): String
+    fun restoreFailed(reason: String): String
+    val sectionCloud: String
+    val cloudBody: String
+    val openAnkiWeb: String
+    val openAnkiHub: String
+    val importAnkiPackage: String
+
 }
 
 /** Active language strings for Composables; replaced at the root of the composition. */

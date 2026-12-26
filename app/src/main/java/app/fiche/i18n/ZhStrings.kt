@@ -262,12 +262,14 @@ object ZhStrings : FicheStrings {
         CardLayout.VOCABULARY -> "词汇卡"
         CardLayout.BASIC -> "问答卡"
         CardLayout.CLOZE -> "填空卡"
+        CardLayout.CHOICE -> "选择题"
         CardLayout.FIELDS -> "字段卡"
     }
     override fun layoutHint(layout: CardLayout): String = when (layout) {
         CardLayout.VOCABULARY -> "大字词条 + 读音/词性，答案侧显示释义、翻译、例句、搭配、同义词、备注等"
         CardLayout.BASIC -> "正面问题，背面答案"
         CardLayout.CLOZE -> "挖空显示，答案高亮"
+        CardLayout.CHOICE -> "选项直接作答，支持单选 / 多选、星标或答案字段"
         CardLayout.FIELDS -> "字段逐条列出，兜底版式"
     }
     override fun roleLabel(role: FieldRole): String = when (role) {
@@ -347,7 +349,7 @@ object ZhStrings : FicheStrings {
     override val labelReviewedToday = "今日已复习"
     override val labelTotalReviews = "累计复习"
     override val sectionBackup = "备份"
-    override val backupBody = "把数据库和媒体文件打包成一个 .zip，存到你选择的位置。恢复功能还没做——先让数据留在自己手里。"
+    override val backupBody = "把数据库、媒体文件与清单打包成一个可恢复的 .zip；也可以导出含学习进度的 Anki 兼容 .apkg。"
     override val exportBackupButton = "导出备份 .zip"
     override val packagingBackup = "正在打包数据库与媒体…"
     override fun backupExported(files: Int) = "已导出备份（$files 个文件）"
@@ -450,6 +452,30 @@ object ZhStrings : FicheStrings {
     override val networkTimeout = "连接超时"
     override val networkUnknownHost = "无法解析域名"
     override val networkRefused = "连接被拒绝"
-}
 
+    override val allPackages = "全部卡包"
+    override val choiceHint = "选择答案"
+    override val choiceMultipleHint = "多选题 · 可选择多个答案"
+    override val choiceSubmit = "提交答案"
+    override fun choiceResult(correct: Boolean, answer: String) = if (correct) "回答正确" else "回答错误 · 正确答案：$answer"
+    override val statProgressImported = "已导入学习进度"
+    override val statReviewsAdded = "已导入复习记录"
+    override val ficheProgressBadge = "包含 Fiche 学习进度与字段映射"
+    override val restoreBackupButton = "从备份恢复 .zip"
+    override val exportAnkiButton = "导出 Anki 兼容包 .apkg"
+    override val exportAnkiHint = "含调度状态、FSRS 记忆状态与复习记录；可在 Anki / AnkiDroid 导入，再同步到 AnkiWeb。"
+    override val exportPackageAnkiButton = "导出这个卡包的 .apkg（含学习进度）"
+    override fun ankiExported(cards: Int, reviews: Int) = "已导出 Anki 兼容包：$cards 张卡片、$reviews 条复习记录"
+    override val restorePreparing = "正在检查备份…"
+    override val restoreConfirmTitle = "从备份恢复？"
+    override fun restoreConfirmBody(packages: Int, cards: Int, reviews: Int) = "将用备份替换本机全部卡包、学习进度、媒体与设置（备份包含 $packages 个卡包、$cards 张卡片、$reviews 条复习记录）。当前数据会被覆盖，无法撤销。"
+    override val restoreConfirm = "恢复备份"
+    override fun restoreDone(cards: Int, reviews: Int) = "已从备份恢复：$cards 张卡片、$reviews 条复习记录"
+    override fun restoreFailed(reason: String) = "恢复失败：$reason"
+    override val sectionCloud = "AnkiWeb / AnkiHub"
+    override val cloudBody = "AnkiWeb 同步与 AnkiHub 订阅使用各自的非公开协议，Fiche 不保存你的账号密码，也不伪装成同步客户端。可先导出带进度的 .apkg，在 Anki / AnkiDroid 导入后同步到 AnkiWeb；从 AnkiWeb / AnkiHub 拿到的 .apkg 可直接用下方导入还原进度。"
+    override val openAnkiWeb = "打开 AnkiWeb"
+    override val openAnkiHub = "打开 AnkiHub"
+    override val importAnkiPackage = "导入 Anki 兼容包"
+}
 

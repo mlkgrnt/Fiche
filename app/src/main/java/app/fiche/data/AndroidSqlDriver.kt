@@ -6,10 +6,11 @@ import app.fiche.apkg.SqlDriver
 import app.fiche.apkg.SqlSession
 import java.io.File
 
-/** [SqlDriver] backed by Android's framework SQLite, used only while reading a package's database. */
+/** [SqlDriver] backed by Android's framework SQLite, for reading imported packages and writing exports. */
 class AndroidSqlDriver : SqlDriver {
     override fun open(dbFile: File): SqlSession {
-        val db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
+        dbFile.parentFile?.mkdirs()
+        val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
         return object : SqlSession {
             override fun query(sql: String): List<List<Any?>> {
                 val rows = ArrayList<List<Any?>>()
@@ -32,6 +33,10 @@ class AndroidSqlDriver : SqlDriver {
 
             override fun exec(sql: String) {
                 db.execSQL(sql)
+            }
+
+            override fun exec(sql: String, args: List<Any?>) {
+                db.execSQL(sql, args.toTypedArray())
             }
 
             override fun close() {

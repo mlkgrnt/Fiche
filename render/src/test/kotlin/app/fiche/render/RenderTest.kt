@@ -649,6 +649,7 @@ class RenderTest {
         is Block.Image -> block.alt ?: ""
         is Block.Audio -> ""
         is Block.Section -> block.blocks.joinToString("") { blockText(it) }
+        is Block.Choice -> block.label + " " + block.blocks.joinToString("") { blockText(it) }
         Block.Divider -> ""
     }
 }

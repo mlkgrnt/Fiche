@@ -11,6 +11,9 @@ interface SqlSession : AutoCloseable {
 
     /** Executes a statement that returns no rows (DDL, PRAGMA, UPDATE on sqlite_master). */
     fun exec(sql: String)
+
+    /** Executes a parameterized statement (INSERT/UPDATE) with values bound by the driver. */
+    fun exec(sql: String, args: List<Any?>)
 }
 
 interface SqlDriver {

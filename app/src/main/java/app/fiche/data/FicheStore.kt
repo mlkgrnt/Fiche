@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import app.fiche.render.CardDirection
 import app.fiche.render.CardLayout
+import app.fiche.render.ChoiceContent
+import app.fiche.render.ChoiceOption
+import app.fiche.render.ChoiceSpec
 import app.fiche.render.CustomField
 import app.fiche.render.ExtraField
 import app.fiche.render.FieldMapping
@@ -11,6 +14,7 @@ import app.fiche.render.FieldRole
 import app.fiche.render.FieldTarget
 import app.fiche.render.NoteContent
 import app.fiche.srs.CardState
+import app.fiche.srs.Rating
 import app.fiche.srs.ReviewLog
 import app.fiche.srs.SrsCard
 import org.json.JSONArray
@@ -89,7 +93,7 @@ class FicheStore(private val helper: FicheDb) {
             SELECT c.id, c.note_id, c.deck_id, c.ord, c.state, c.step, c.stability, c.difficulty,
                    c.due, c.last_review, c.reps, c.lapses,
                    n.layout, n.word, n.definition, n.translation, n.example, n.pronunciation, n.image,
-                   n.extras, n.tags, n.note_type
+                   n.extras, n.choice, n.tags, n.note_type
             FROM cards c JOIN notes n ON n.id = c.note_id
             WHERE c.deck_id = ? AND c.suspended = 0 AND c.due <= ?
             ORDER BY c.due ASC, c.id ASC
@@ -122,9 +126,10 @@ class FicheStore(private val helper: FicheDb) {
                             pronunciation = c.getString(17),
                             image = c.getString(18),
                             extras = decodeExtras(c.getString(19)),
+                            choice = decodeChoice(c.getString(20)),
                         ),
-                        tags = splitTags(c.getString(20)),
-                        noteType = c.getString(21),
+                        tags = splitTags(c.getString(21)),
+                        noteType = c.getString(22),
                     )
                 )
             }
@@ -230,29 +235,55 @@ class FicheStore(private val helper: FicheDb) {
 
     // ------------------------------------------------------------------ statistics (统计 tab)
 
-    /** Every review log row, oldest first; [StudyStatsCalculator] aggregates them per local day. */
-    fun reviewEvents(): List<ReviewEvent> {
+    /** Review log rows, oldest first; when [packageName] is set only cards in that package are included. */
+    fun reviewEvents(packageName: String? = null): List<ReviewEvent> {
         val out = ArrayList<ReviewEvent>()
-        db.rawQuery("SELECT card_id, reviewed_at FROM revlogs ORDER BY reviewed_at, id", null).use { c ->
+        val sql = if (packageName == null) {
+            "SELECT card_id, reviewed_at FROM revlogs ORDER BY reviewed_at, id"
+        } else {
+            "SELECT r.card_id, r.reviewed_at FROM revlogs r " +
+                "JOIN cards c ON c.id = r.card_id JOIN decks d ON d.id = c.deck_id " +
+                "WHERE d.name = ? OR substr(d.name, 1, length(?)) = ? ORDER BY r.reviewed_at, r.id"
+        }
+        val args = packageWhereArgs(packageName)
+        db.rawQuery(sql, args).use { c ->
             while (c.moveToNext()) out.add(ReviewEvent(c.getLong(0), c.getLong(1)))
         }
         return out
     }
 
     /** Due timestamps of every learned (reviewed at least once), non-suspended card. */
-    fun reviewedCardDues(): List<Long> {
+    fun reviewedCardDues(packageName: String? = null): List<Long> {
         val out = ArrayList<Long>()
-        db.rawQuery("SELECT due FROM cards WHERE suspended = 0 AND last_review IS NOT NULL", null).use { c ->
+        val sql = if (packageName == null) {
+            "SELECT due FROM cards WHERE suspended = 0 AND last_review IS NOT NULL"
+        } else {
+            "SELECT c.due FROM cards c JOIN decks d ON d.id = c.deck_id " +
+                "WHERE c.suspended = 0 AND c.last_review IS NOT NULL " +
+                "AND (d.name = ? OR substr(d.name, 1, length(?)) = ?)"
+        }
+        db.rawQuery(sql, packageWhereArgs(packageName)).use { c ->
             while (c.moveToNext()) out.add(c.getLong(0))
         }
         return out
     }
 
     /** Non-suspended cards that have never been reviewed yet. */
-    fun newCardCount(): Int =
-        db.rawQuery("SELECT COUNT(*) FROM cards WHERE suspended = 0 AND last_review IS NULL", null).use { c ->
+    fun newCardCount(packageName: String? = null): Int {
+        val sql = if (packageName == null) {
+            "SELECT COUNT(*) FROM cards WHERE suspended = 0 AND last_review IS NULL"
+        } else {
+            "SELECT COUNT(*) FROM cards c JOIN decks d ON d.id = c.deck_id " +
+                "WHERE c.suspended = 0 AND c.last_review IS NULL " +
+                "AND (d.name = ? OR substr(d.name, 1, length(?)) = ?)"
+        }
+        return db.rawQuery(sql, packageWhereArgs(packageName)).use { c ->
             if (c.moveToFirst()) c.getInt(0) else 0
         }
+    }
+
+    private fun packageWhereArgs(packageName: String?): Array<String>? =
+        packageName?.let { arrayOf(it, "$it::", "$it::") }
 
     // ------------------------------------------------------------------ import (called inside a transaction)
 
@@ -358,7 +389,7 @@ class FicheStore(private val helper: FicheDb) {
     fun notesInDeck(deckId: Long): List<NoteRow> {
         val sql = """
             SELECT DISTINCT n.id, n.note_type, n.layout, n.word, n.definition, n.translation, n.example,
-                   n.pronunciation, n.image, n.extras, n.tags
+                   n.pronunciation, n.image, n.extras, n.tags, n.choice
             FROM notes n JOIN cards c ON c.note_id = n.id
             WHERE c.deck_id = ?
             ORDER BY n.word COLLATE NOCASE, n.id
@@ -366,13 +397,19 @@ class FicheStore(private val helper: FicheDb) {
         return queryNotes(sql, arrayOf(deckId.toString()))
     }
 
-    fun searchNotes(deckId: Long?, query: String): List<NoteRow> {
+    fun searchNotes(deckId: Long?, query: String, packageName: String? = null): List<NoteRow> {
         val q = "%${query.trim().lowercase()}%"
         val where = StringBuilder("1 = 1")
         val args = ArrayList<String>()
         if (deckId != null) {
             where.append(" AND c.deck_id = ?")
             args.add(deckId.toString())
+        }
+        if (packageName != null) {
+            where.append(" AND (d.name = ? OR substr(d.name, 1, length(?)) = ?)")
+            args.add(packageName)
+            args.add("$packageName::")
+            args.add("$packageName::")
         }
         if (query.isNotBlank()) {
             where.append(
@@ -383,8 +420,9 @@ class FicheStore(private val helper: FicheDb) {
         }
         val sql = """
             SELECT DISTINCT n.id, n.note_type, n.layout, n.word, n.definition, n.translation, n.example,
-                   n.pronunciation, n.image, n.extras, n.tags
+                   n.pronunciation, n.image, n.extras, n.tags, n.choice
             FROM notes n JOIN cards c ON c.note_id = n.id
+            JOIN decks d ON d.id = c.deck_id
             WHERE $where
             ORDER BY n.word COLLATE NOCASE, n.id
             LIMIT 500
@@ -393,7 +431,7 @@ class FicheStore(private val helper: FicheDb) {
     }
 
     fun noteById(noteId: Long): NoteRow? = queryNotes(
-        "SELECT id, note_type, layout, word, definition, translation, example, pronunciation, image, extras, tags FROM notes WHERE id = ?",
+        "SELECT id, note_type, layout, word, definition, translation, example, pronunciation, image, extras, tags, choice FROM notes WHERE id = ?",
         arrayOf(noteId.toString()),
     ).firstOrNull()
 
@@ -433,6 +471,40 @@ class FicheStore(private val helper: FicheDb) {
             }
         }
         return out
+    }
+
+    /** Finds the card row for a note/ordinal pair, or null when it does not exist. */
+    fun cardIdFor(noteId: Long, ord: Int): Long? =
+        db.rawQuery(
+            "SELECT id FROM cards WHERE note_id = ? AND ord = ?",
+            arrayOf(noteId.toString(), ord.toString()),
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else null }
+
+    /** Replaces one card's scheduling state and suspended flag (used for exact Fiche progress restore). */
+    fun updateCardSchedule(cardId: Long, srs: SrsCard, suspended: Boolean) {
+        val values = cardValues(srs).apply { put("suspended", if (suspended) 1 else 0) }
+        db.update("cards", values, "id = ?", arrayOf(cardId.toString()))
+    }
+
+    /** Inserts a review log unless the same card/time/rating row already exists. */
+    fun insertRevlogIfAbsent(cardId: Long, log: ReviewLog): Boolean {
+        val exists = db.rawQuery(
+            "SELECT 1 FROM revlogs WHERE card_id = ? AND reviewed_at = ? AND rating = ? LIMIT 1",
+            arrayOf(cardId.toString(), log.reviewedAtMs.toString(), log.rating.value.toString()),
+        ).use { c -> c.moveToFirst() }
+        if (exists) return false
+        val values = ContentValues().apply {
+            put("card_id", cardId)
+            put("rating", log.rating.value)
+            put("state_before", log.stateBefore.value)
+            put("state_after", log.stateAfter.value)
+            put("stability", log.stability)
+            put("difficulty", log.difficulty)
+            put("due", log.dueMs)
+            if (log.durationMs == null) putNull("duration_ms") else put("duration_ms", log.durationMs)
+            put("reviewed_at", log.reviewedAtMs)
+        }
+        return db.insert("revlogs", null, values) != -1L
     }
 
     fun deleteDeck(deckId: Long) {
@@ -568,6 +640,7 @@ class FicheStore(private val helper: FicheDb) {
             put("roles", rolesJson)
             put("custom_fields", encodeCustomFields(mapping.customFields))
             put("disabled", "{}")
+            put("choice_spec", encodeChoiceSpec(mapping.choiceSpec))
         }
         return if (existing != null) {
             db.update("note_types", values, "id = ?", arrayOf(existing.toString()))
@@ -579,7 +652,7 @@ class FicheStore(private val helper: FicheDb) {
 
     fun noteTypes(packageName: String): List<NoteTypeRecord> {
         val sql = """
-            SELECT nt.id, nt.name, nt.is_cloze, nt.fields, nt.layout, nt.roles, nt.custom_fields,
+            SELECT nt.id, nt.name, nt.is_cloze, nt.fields, nt.layout, nt.roles, nt.custom_fields, nt.choice_spec,
                    (SELECT COUNT(DISTINCT c.note_id) FROM cards c
                       JOIN decks d ON d.id = c.deck_id
                       JOIN notes n ON n.id = c.note_id
@@ -596,7 +669,7 @@ class FicheStore(private val helper: FicheDb) {
                 val fields = decodeStringArray(c.getString(3))
                 val layout = runCatching { CardLayout.valueOf(c.getString(4)) }.getOrDefault(CardLayout.FIELDS)
                 val customFields = decodeCustomFields(c.getString(6))
-                val mapping = decodeMapping(fields, c.getString(5), customFields, layout)
+                val mapping = decodeMapping(fields, c.getString(5), customFields, layout, decodeChoiceSpec(c.getString(7)))
                 out.add(
                     NoteTypeRecord(
                         id = c.getLong(0),
@@ -605,7 +678,7 @@ class FicheStore(private val helper: FicheDb) {
                         isCloze = c.getInt(2) != 0,
                         fields = fields,
                         mapping = mapping,
-                        noteCount = c.getInt(7),
+                        noteCount = c.getInt(8),
                     )
                 )
             }
@@ -641,6 +714,7 @@ class FicheStore(private val helper: FicheDb) {
                     put("roles", rolesJson)
                     put("custom_fields", encodeCustomFields(mapping.customFields))
                     put("disabled", "{}")
+                    put("choice_spec", encodeChoiceSpec(mapping.choiceSpec))
                 },
                 "id = ?",
                 arrayOf(noteTypeId.toString()),
@@ -676,6 +750,143 @@ class FicheStore(private val helper: FicheDb) {
     }
 
     // ------------------------------------------------------------------ settings
+
+    /**
+     * Snapshots one package (or every package when [packageName] is null) for Anki-compatible
+     * export: decks, note types + mappings, notes with raw fields, cards with FSRS state and logs.
+     */
+    fun exportSnapshot(packageName: String? = null): ExportSnapshot {
+        val deckRows = ArrayList<Pair<Long, String>>()
+        db.rawQuery(
+            "SELECT d.id, d.name FROM decks d WHERE EXISTS (SELECT 1 FROM cards c WHERE c.deck_id = d.id) ORDER BY d.name",
+            null,
+        ).use { c -> while (c.moveToNext()) deckRows += c.getLong(0) to c.getString(1) }
+        val selectedPackages = deckRows.map { it.second.substringBefore("::") }.distinct()
+            .filter { packageName == null || it == packageName }
+            .sorted()
+        val selected = selectedPackages.toSet()
+        if (selected.isEmpty()) {
+            return ExportSnapshot(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        }
+        val decks = deckRows.filter { it.second.substringBefore("::") in selected }
+            .map { ExportDeckRow(it.first, it.second) }
+        val deckIds = decks.mapTo(HashSet()) { it.id }
+        val noteTypes = selectedPackages.flatMap { pkg ->
+            noteTypes(pkg).filter { it.noteCount > 0 }.map { nt ->
+                ExportNoteTypeRow(
+                    packageName = pkg,
+                    name = nt.name,
+                    isCloze = nt.isCloze,
+                    fields = nt.fields,
+                    mapping = nt.mapping,
+                )
+            }
+        }
+
+        val notes = LinkedHashMap<Long, ExportNoteRow>()
+        val cards = ArrayList<ExportCardRow>()
+        val cardById = HashMap<Long, ExportCardRow>()
+        db.rawQuery(
+            """
+            SELECT c.id, c.note_id, c.deck_id, c.ord, c.state, c.step, c.stability, c.difficulty,
+                   c.due, c.last_review, c.reps, c.lapses, c.suspended, c.created_at,
+                   d.name, n.guid, n.note_type, n.layout, n.word, n.definition, n.translation,
+                   n.example, n.pronunciation, n.image, n.extras, n.choice, n.tags, n.raw_fields, n.created_at
+            FROM cards c
+            JOIN notes n ON n.id = c.note_id
+            JOIN decks d ON d.id = c.deck_id
+            ORDER BY c.id
+            """.trimIndent(),
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val deckId = c.getLong(2)
+                if (deckId !in deckIds) continue
+                val deckName = c.getString(14)
+                val pkg = deckName.substringBefore("::")
+                val card = ExportCardRow(
+                    id = c.getLong(0),
+                    noteId = c.getLong(1),
+                    deckId = deckId,
+                    ord = c.getInt(3),
+                    srs = SrsCard(
+                        state = CardState.of(c.getInt(4)),
+                        step = c.getInt(5),
+                        stability = if (c.isNull(6)) null else c.getDouble(6),
+                        difficulty = if (c.isNull(7)) null else c.getDouble(7),
+                        dueMs = c.getLong(8),
+                        lastReviewMs = if (c.isNull(9)) null else c.getLong(9),
+                        reps = c.getInt(10),
+                        lapses = c.getInt(11),
+                    ),
+                    suspended = c.getInt(12) != 0,
+                    createdAt = c.getLong(13),
+                )
+                cards += card
+                cardById[card.id] = card
+                val noteId = c.getLong(1)
+                if (noteId !in notes) {
+                    val layout = runCatching { CardLayout.valueOf(c.getString(17)) }.getOrDefault(CardLayout.FIELDS)
+                    notes[noteId] = ExportNoteRow(
+                        id = noteId,
+                        guid = c.getString(15),
+                        noteType = c.getString(16),
+                        packageName = pkg,
+                        rawFields = if (c.isNull(27)) null else decodeStringArray(c.getString(27)),
+                        content = NoteContent(
+                            layout = layout,
+                            word = c.getString(18),
+                            definition = c.getString(19),
+                            translation = c.getString(20),
+                            example = c.getString(21),
+                            pronunciation = c.getString(22),
+                            image = c.getString(23),
+                            extras = decodeExtras(c.getString(24)),
+                            choice = decodeChoice(c.getString(25)),
+                        ),
+                        tags = splitTags(c.getString(26)),
+                        createdAt = c.getLong(28),
+                    )
+                }
+            }
+        }
+
+        val revlogs = ArrayList<ExportRevlogRow>()
+        db.rawQuery(
+            """
+            SELECT r.id, r.card_id, r.rating, r.state_before, r.state_after, r.stability,
+                   r.difficulty, r.due, r.duration_ms, r.reviewed_at
+            FROM revlogs r JOIN cards c ON c.id = r.card_id
+            ORDER BY r.reviewed_at, r.id
+            """.trimIndent(),
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                val cardId = c.getLong(1)
+                if (cardId !in cardById) continue
+                val rating = runCatching { Rating.of(c.getInt(2)) }.getOrNull() ?: continue
+                revlogs += ExportRevlogRow(
+                    id = c.getLong(0),
+                    cardId = cardId,
+                    log = ReviewLog(
+                        rating = rating,
+                        reviewedAtMs = c.getLong(9),
+                        durationMs = if (c.isNull(8)) null else c.getLong(8),
+                        stateBefore = CardState.of(c.getInt(3)),
+                        stateAfter = CardState.of(c.getInt(4)),
+                        stability = c.getDouble(5),
+                        difficulty = c.getDouble(6),
+                        dueMs = c.getLong(7),
+                    ),
+                )
+            }
+        }
+        val aliases = packageAliases()
+        val configs = selectedPackages.map { pkg ->
+            FichePackageConfigExtension(pkg, aliases[pkg], packageConfig(pkg))
+        }
+        return ExportSnapshot(selectedPackages, decks, noteTypes, notes.values.toList(), cards, revlogs, configs)
+    }
 
     fun getSetting(key: String): String? =
         db.rawQuery("SELECT value FROM meta WHERE key = ?", arrayOf(key)).use { c ->
@@ -714,6 +925,7 @@ class FicheStore(private val helper: FicheDb) {
                             pronunciation = c.getString(7),
                             image = c.getString(8),
                             extras = decodeExtras(c.getString(9)),
+                            choice = if (c.columnCount > 11) decodeChoice(c.getString(11)) else null,
                         ),
                         tags = splitTags(c.getString(10)),
                     )
@@ -732,6 +944,77 @@ class FicheStore(private val helper: FicheDb) {
             values.put("pronunciation", content.pronunciation)
             values.put("image", content.image)
             values.put("extras", encodeExtras(content.extras))
+            values.put("choice", encodeChoice(content.choice))
+        }
+
+        fun encodeChoice(choice: ChoiceContent?): String {
+            if (choice == null) return ""
+            return JSONObject().apply {
+                put("options", JSONArray().apply {
+                    for (option in choice.options) {
+                        put(JSONObject().put("label", option.label).put("text", option.text))
+                    }
+                })
+                put("correct", JSONArray().apply { choice.correctIndices.sorted().forEach { put(it) } })
+            }.toString()
+        }
+
+        fun decodeChoice(raw: String?): ChoiceContent? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val o = JSONObject(raw)
+                val arr = o.optJSONArray("options") ?: return null
+                val options = ArrayList<ChoiceOption>()
+                for (i in 0 until arr.length()) {
+                    val opt = arr.optJSONObject(i) ?: continue
+                    val text = opt.optString("text")
+                    if (text.isNotBlank()) options += ChoiceOption(opt.optString("label"), text)
+                }
+                if (options.size < 2) return null
+                val correctArr = o.optJSONArray("correct") ?: return null
+                val correct = HashSet<Int>()
+                for (i in 0 until correctArr.length()) {
+                    val idx = correctArr.optInt(i, -1)
+                    if (idx in options.indices) correct += idx
+                }
+                if (correct.isEmpty()) null else ChoiceContent(options, correct)
+            } catch (t: Throwable) {
+                null
+            }
+        }
+
+        fun encodeChoiceSpec(spec: ChoiceSpec?): String {
+            if (spec == null) return ""
+            return JSONObject().apply {
+                put("optionFields", JSONArray().apply { spec.optionFields.forEach { put(it) } })
+                put("optionsTextFields", JSONArray().apply { spec.optionsTextFields.forEach { put(it) } })
+                put("answerFields", JSONArray().apply { spec.answerFields.forEach { put(it) } })
+                put("optionLabels", JSONArray().apply { spec.optionLabels.forEach { put(it) } })
+            }.toString()
+        }
+
+        fun decodeChoiceSpec(raw: String?): ChoiceSpec? {
+            if (raw.isNullOrBlank()) return null
+            return try {
+                val o = JSONObject(raw)
+                fun ints(key: String): List<Int> {
+                    val arr = o.optJSONArray(key) ?: return emptyList()
+                    return (0 until arr.length()).mapNotNull { i -> arr.optInt(i, -1).takeIf { it >= 0 } }
+                }
+                fun strings(key: String): List<String> {
+                    val arr = o.optJSONArray(key) ?: return emptyList()
+                    return (0 until arr.length()).map { arr.optString(it, "") }
+                }
+                val spec = ChoiceSpec(
+                    optionFields = ints("optionFields"),
+                    optionsTextFields = ints("optionsTextFields"),
+                    answerFields = ints("answerFields"),
+                    optionLabels = strings("optionLabels"),
+                )
+                spec.takeIf { it.valid }
+            } catch (t: Throwable) {
+                null
+            }
         }
 
         fun encodeExtras(extras: List<ExtraField>): String {
@@ -795,12 +1078,13 @@ class FicheStore(private val helper: FicheDb) {
             }
         }
 
-        /** Rebuilds a [FieldMapping] from the columns stored in `note_types` (schema v5). */
+        /** Rebuilds a [FieldMapping] from the columns stored in `note_types` (schema v6). */
         fun decodeMapping(
             fields: List<String>,
             rolesRaw: String?,
             customFields: List<CustomField>,
             layout: CardLayout,
+            choiceSpec: ChoiceSpec? = null,
         ): FieldMapping {
             val tokens = runCatching { decodeStringArray(rolesRaw) }.getOrDefault(emptyList())
             val knownCustom = customFields.mapTo(HashSet()) { it.id }
@@ -816,7 +1100,7 @@ class FicheStore(private val helper: FicheDb) {
                     }
                 }
             }
-            return FieldMapping(fields, targets, layout, customFields).sanitized()
+            return FieldMapping(fields, targets, layout, customFields, choiceSpec).sanitized()
         }
 
         // ------------------------------------------------------------------ schema v4 → v5 migration

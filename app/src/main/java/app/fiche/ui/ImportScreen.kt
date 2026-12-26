@@ -207,6 +207,14 @@ private fun SummaryCard(preview: ImportPreview) {
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.outline,
             )
+            if (preview.hasFicheProgress) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = s.ficheProgressBadge,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.primary,
+                )
+            }
         }
     }
 }
@@ -280,6 +288,8 @@ private fun DonePane(result: ImportResult, onDone: () -> Unit) {
                 StatRow(s.statNotesUpdated, result.notesUpdated)
                 StatRow(s.statCardsAdded, result.cardsAdded)
                 StatRow(s.statCardsSkipped, result.cardsSkipped)
+                if (result.progressImported > 0) StatRow(s.statProgressImported, result.progressImported)
+                if (result.reviewsAdded > 0) StatRow(s.statReviewsAdded, result.reviewsAdded)
                 StatRow(s.statMediaWritten, result.mediaWritten)
                 StatRow(s.statDecksTouched, result.decksTouched)
             }

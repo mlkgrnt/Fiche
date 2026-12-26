@@ -74,6 +74,15 @@ fun SettingsScreen(controller: FicheController) {
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) controller.exportBackup(uri)
     }
+    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) controller.prepareRestore(uri)
+    }
+    val ankiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) controller.exportAnkiPackage(uri)
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) controller.startImportFromUri(uri)
+    }
     val fontLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.importCustomFont(uri)
     }
@@ -310,10 +319,64 @@ fun SettingsScreen(controller: FicheController) {
                             },
                             shape = RoundedCornerShape(14.dp),
                         ) { Text(s.exportBackupButton) }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                            enabled = !controller.restoring,
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text(s.restoreBackupButton) }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = {
+                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                ankiLauncher.launch("fiche-anki-$stamp.apkg")
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text(s.exportAnkiButton) }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = s.exportAnkiHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.outline,
+                        )
                         controller.backupMessage?.let { message ->
                             Spacer(Modifier.height(10.dp))
                             Text(message, style = MaterialTheme.typography.bodySmall, color = colors.primary)
                         }
+                    }
+                }
+            }
+
+            item { SectionLabel(s.sectionCloud) }
+            item {
+                Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            text = s.cloudBody,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = { importLauncher.launch(arrayOf("*/*")) },
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text(s.importAnkiPackage) }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri("https://ankiweb.net/") }
+                                    .onFailure { controller.postNotice(noBrowserText) }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text(s.openAnkiWeb) }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                runCatching { uriHandler.openUri("https://app.ankihub.net/") }
+                                    .onFailure { controller.postNotice(noBrowserText) }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text(s.openAnkiHub) }
                     }
                 }
             }
@@ -415,6 +478,33 @@ fun SettingsScreen(controller: FicheController) {
             },
             dismissButton = {
                 TextButton(onClick = { confirmWipe = false }) { Text(s.cancel) }
+            },
+        )
+    }
+
+    val pendingRestore = controller.pendingRestore
+    if (pendingRestore != null) {
+        val info = pendingRestore.inspection
+        AlertDialog(
+            onDismissRequest = { if (!controller.restoring) controller.cancelRestore() },
+            title = { Text(s.restoreConfirmTitle, style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Text(
+                    s.restoreConfirmBody(info.packageCount, info.cardCount, info.reviewCount),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { controller.confirmRestore() },
+                    enabled = !controller.restoring,
+                ) { Text(s.restoreConfirm, color = colors.error) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { controller.cancelRestore() },
+                    enabled = !controller.restoring,
+                ) { Text(s.cancel) }
             },
         )
     }

@@ -1,12 +1,18 @@
 # Fiche
 
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
+[![CI](https://github.com/mlkgrnt/Fiche/actions/workflows/ci.yml/badge.svg)](https://github.com/mlkgrnt/Fiche/actions/workflows/ci.yml)
+
+简体中文 | [English](README.en.md) | [Español](README.es.md) | [Français](README.fr.md)
+
 <img src="docs/icon.svg" width="96" align="right" alt="Fiche 图标" />
 
 把 Anki 卡组（`.apkg`）收进一张干净的卡片。
 
-Fiche 是一个独立的 Android 原生闪卡应用（Kotlin + Jetpack Compose + Material3）：**本地导入 `.apkg`、按字段角色重新排版、用 FSRS-6 安排复习**。名字取自法语 *fiche*（索引卡）。数据只存本机；只有用户主动点击「检查更新 / 下载 APK」时才会访问 GitHub（直连失败时自动改用备用镜像）。
+Fiche 是一个独立的 Android 原生闪卡应用（Kotlin + Jetpack Compose + Material3）：**本地导入 `.apkg`、按字段角色重新排版、用 FSRS-6 安排复习**，并支持**选择题作答、带学习进度的 Anki 兼容迁移、可恢复备份与按卡包查看统计 / 卡片库**。名字取自法语 *fiche*（索引卡）。默认不联网，也不保存任何 AnkiWeb / AnkiHub 账号凭据；只有用户主动点击更新 / 下载、Star 或外部链接按钮时才会打开网络或浏览器。
 
-当前版本：**v1.0.0**（Android 13+，GPL-3.0）
+当前版本：**v1.1.0**（Android 13+，GPL-3.0）
 
 <p>
   <img src="docs/screenshots/home.png" width="200" alt="主页：卡包 → 卡册 → 卡组（底部三个入口）" />
@@ -24,10 +30,21 @@ Fiche 是一个独立的 Android 原生闪卡应用（Kotlin + Jetpack Compose +
 AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche 不做模板引擎：**导入时把每条笔记拆成字段角色，再用 Compose 原生组件重新排版**。因此它更干净、更可控，但也意味着**有损**。
 
 - **是**：`.apkg` 的离线阅读 / 闪卡复习工具；导入后自动匹配内置字段，没匹配上的原始字段各自成为一个自定义字段（一对一映射）；支持自定义字体与主题、本机学习统计；自带更新检查与 APK 下载。
-- **不是**：Anki 的完整替代品或同步客户端；不渲染 Anki 模板 / CSS / JS；不联网同步、不做账号、不做 AI、不做订阅或广告。
+- **不是**：Anki 的完整替代品或自动同步客户端；不渲染 Anki 模板 / CSS / JS；不内置 AnkiWeb / AnkiHub 账号同步，不做 AI、订阅或广告。
 
 ## 功能
 
+- **统计与卡片库按卡包切换**（v1.1.0）：存在多个卡包时，统计页与卡片库顶部出现「全部卡包 + 各卡包」筛选条；统计的今日数据、未来预测、学习曲线，以及卡片库的卡组列表、展开笔记与搜索结果都只统计 / 展示所选卡包；选择保存在本机，重启后保持；卡包删除后自动回退到全部。
+- **Anki 兼容的带进度迁移**（v1.1.0）：
+  - **导出**：设置 → 备份 →「导出 Anki 兼容包 .apkg」，或包设置 → 备份 →「导出这个卡包的 .apkg（含学习进度）」。写出官方 Anki 旧版容器（meta=2、`collection.anki21`、schema 11）与标准 `models/decks/cards/revlog`，包含到期日、间隔、ease、reps/lapses、暂停状态、复习记录，并在 `cards.data` 写入 Anki 的 FSRS 记忆状态（`s`/`d`）；媒体一并携带。
+  - **官方 Anki 验证**：用官方 `anki` Python 后端导入该包并开启 `with_scheduling=True` 时，复习卡的 type / queue / due / ivl / factor / reps / lapses 与 revlog 均保留。复现脚本见 `tools/validate_export_with_anki.py`。
+  - **导入**：读取 Anki 的 `crt` 与调度列：复习卡按 Anki 的「创建日 + due 天数」还原到期时间，学习 / 重学卡还原到期时间，并解析 Anki revlog 还原统计历史；`cards.data` 有 FSRS `s`/`d` 时直接采用；新卡导入为未学。
+  - **Fiche 导出包精确回导**：Fiche 导出的 `.apkg` 额外带 `fiche_progress.json`（Anki 会忽略该条目），再次导入 Fiche 时恢复精确 FSRS 状态、`suspended`、复习日志、调好的字段映射、包配置与别名；重导入已有卡片仍优先保留本机进度，日志按卡片 / 时间 / 评分去重。
+  - 导入预览与完成页会显示「包含 Fiche 学习进度与字段映射」、已导入学习进度张数与复习记录条数。
+- **备份与恢复**（v1.1.0）：设置 → 备份可导出可恢复的 `.zip`（`fiche.db` + `media/` + `fiche-backup.json` 清单）；「从备份恢复 .zip」先检查文件、数据库完整性与备份版本并展示卡包 / 卡片 / 复习记录数量，用户确认后整体替换数据库与媒体，替换前自动留存回滚副本，任一环节失败都会回滚并重新打开原数据。旧 schema 备份（如 v5）在恢复后自动迁移到 v6。
+- **AnkiWeb / AnkiHub 迁移路径**（v1.1.0）：AnkiWeb 同步与 AnkiHub 订阅使用各自的非公开协议，Fiche **不保存账号密码、不伪装成同步客户端**。设置中提供「AnkiWeb / AnkiHub」卡片：可导入来自 AnkiWeb / AnkiHub 的兼容 `.apkg` 还原进度，并给出一键导出带进度 `.apkg` → 在 Anki / AnkiDroid 导入（勾选包含调度信息）→ 同步到 AnkiWeb 的桥接流程，以及官网入口。详见 [docs/ankiweb-ankihub.md](docs/ankiweb-ankihub.md)。
+- **选择题**（v1.1.0）：新增 `选择题` 版式，自动识别常见卡组结构：单个 `Options` 字段（换行 / `<br>` 分隔，正确项以 `*` / `✓` / `[x]` 等标记）、`Options` + `Correct Answer` / `Answers`（字母、完整选项文本、`0/1` 位掩码）、或独立选项字段 `A..J` / `Option 1..N` + 答案字段。学习页先点选（支持多选）→「提交答案」即时判分并展示正确项与解析 → 再用 FSRS-6 四键评分；卡片库详情显示正确选项。识别失败自动回退普通版式。调研样本与分析见 [docs/mcq-analysis.md](docs/mcq-analysis.md)。
+- **README 多语言、勋章与 CI/CD**（v1.1.0）：README 开头加入 GPL-3.0 许可勋章、官方 `powered by dsh` 勋章与 CI 状态勋章；提供 [English](README.en.md) / [Español](README.es.md) / [Français](README.fr.md) 三份完整翻译；GitHub Actions 自动运行全部单测、构建 debug APK，并在推送 `v*` 标签时用 Secrets 签名发布 Release APK。
 - **导入 `.apkg`**：支持现代官方导出（`collection.anki21b`，schema 18）、旧版官方导出（`collection.anki21`）、第三方导出（genanki 等，`collection.anki2`）。导入预览列出包格式、卡组、笔记类型、字段自动匹配结果（未匹配字段自动建为自定义字段）；同一个卡包且原始字段没变时，重导入**沿用已保存的字段映射**。按 `guid` 去重：重导入只更新正文，**保留已有复习进度**；媒体解压带目录穿越防护。
 - **卡包 → 卡册 → 卡组**（v0.7.0）
   - 卡组路径里包名下的第一层子文件夹就是**卡册**（例如 `西语速通 ELE A1A2::A1`、`::A2`）；主页按三级展示，卡包与卡册都可以独立折叠，折叠状态持久化，下次打开保持一致。
@@ -41,8 +58,8 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
   - **在包设置里直接调整**：「卡面与答案字段」下分「卡面显示」「答案显示」两块，每块再分「内置字段」与「自定义字段」两组；**点按**字段切换它是否显示在这一面，**长按**字段打开单个字段的映射编辑：改成其他内置分类、改成自定义字段（可起显示名称）、或删除映射。被占用的内置分类会互换（当前也是内置字段时）或把对方置为未使用。
   - 「＋ 新增自定义字段」可直接选择任一原始字段建为自定义字段；删除映射的原始字段收在「已删除的字段」区，点按即可恢复。删除映射不会删掉导入的原始字段数据。
   - 多个笔记类型可在包设置顶部切换；应用映射后按 `notes.raw_fields` 重写该笔记类型的正文，**卡片与复习进度不变**。
-- **版式**：`词汇卡` / `问答卡` / `填空卡` / `字段卡`（兜底全字段列表）。
-- **包设置**（主页包行右侧「设置」）：学习顺序（按顺序 / 打乱）、学习方向（看词想义 / 看义想词）、卡面与答案字段（自定义显示开关、版式切换、长按编辑映射、新增自定义字段）、危险操作 → 删除卡包。
+- **版式**：`词汇卡` / `问答卡` / `填空卡` / `选择题` / `字段卡`（兜底全字段列表）。
+- **包设置**（主页包行右侧「设置」）：学习顺序（按顺序 / 打乱）、学习方向（看词想义 / 看义想词）、卡面与答案字段（自定义显示开关、版式切换、长按编辑映射、新增自定义字段）、备份（导出单包带进度 `.apkg`）、危险操作 → 删除卡包。
 - **复习**：FSRS-6 排程（与 py-fsrs 对齐，有黄金序列单测）；四键评分（重来 / 困难 / 良好 / 简单）带间隔预览；自定义评分间隔（分钟 / 小时 / 天）；卡组左滑「↻ 重置 / ✓ 已学会」。
 - **统计**（v0.10.0，底部导航「统计」）：
   - **今日**：今日新学（第一次复习发生在今天的卡片数）、今日复习（此前已学过、今天再次复习的卡片数）、连续学习天数；下方列今日评分次数、现在待复习、待学新卡、累计已学 / 累计评分。
@@ -55,7 +72,7 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 - **卡片库（只读，v0.9.0）**：搜索（词条 / 释义 / 翻译 / 例句 / 附加字段 / 标签）；按卡包 → 卡组折叠浏览卡组与笔记；点按笔记打开**只读「卡片详情」**：按当前卡包设置渲染每一张卡片的卡面与答案，并显示学习状态。不提供编辑笔记、删除笔记或重置单卡进度——内容修改请回到 Anki 等工具编辑后重新导入（已学进度保留）。
 - **导入按钮自动隐藏**（v0.9.0）：主页右下角的「导入 .apkg」在列表向下滚动时自动收起，向上滚动或回到顶部时重新出现；空状态只保留居中的「选择 .apkg 文件」按钮。
 - **外观**：跟随系统 / 浅色 / 深色；**自定义字体**（`.ttf` / `.otf`）可**分别选择作用于应用界面或卡片内容**（两个独立开关，默认都开启；都关时保持字体但按系统默认显示）；字体损坏或无法解析时自动回退系统默认字体并提示。
-- **本机数据**：导出备份 `.zip`、清空全部数据（保留主题、字体、评分间隔与包设置）。
+- **本机数据**：导出 / 恢复备份 `.zip`、清空全部数据（保留主题、字体、评分间隔与包设置）。
 - **下载与更新**：设置 → 关于与更新（位于「危险操作」上方）→ 「下载与更新」。手动检查 GitHub Releases 最新版本、应用内下载 `.apk`、引导安装；附仓库地址与发布页入口。**GitHub 直连失败或限流时自动改用备用镜像**（`gh-proxy.org` / `gh-proxy.com` / `ghfile.geekertao.top`），检查更新与下载 APK 都会自动回退，界面会标明「已通过备用镜像获取更新信息」/「· 备用镜像」。同一张卡片上有「给 Fiche 点 Star」按钮（交给系统浏览器打开 GitHub 仓库），文案写着「点点Star谢谢喵」。
 
 ## 能力边界
@@ -73,6 +90,7 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 | HTML 降级 | 只保留语义子集：段落、标题、粗体 / 斜体、列表、引用、代码、图片、换行；`[sound:]` 抽成音频区；LaTeX 以等宽文本显示；未知标签、脚本、内联样式丢弃。 |
 | 媒体 | 提取并显示图片与音频；其他媒体类型只保存不展示。 |
 | 图片遮挡（Image Occlusion） | 没有专门支持，按普通字段 / 图片处理。 |
+| 选择题 | 支持常见字段约定的原生作答与即时判分；不执行模板 JS、不随机选项顺序、选项按纯文本呈现，不实现部分得分；私有约定无法识别时自动回退普通版式（见 [docs/mcq-analysis.md](docs/mcq-analysis.md)）。 |
 | `.colpkg`（Anki 集合备份） | **不保证支持**；请使用导出的 `.apkg` 卡组包。 |
 | 超大包 | 解析在手机内存中进行，未针对数百 MB 级的包做流式优化。 |
 
@@ -80,20 +98,21 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 
 | 项目 | 说明 |
 | --- | --- |
-| 调度算法 | 导入后所有卡片由 Fiche 内置的 **FSRS-6** 安排复习。Anki 的 SM-2 / FSRS 状态在导入时**近似映射**（`new/learning → 新卡`、`review → 复习` 并估算稳定度 / 难度、`suspended → 暂停`），之后与 Anki 的到期时间**不保证一致**。 |
-| 回写 | 复习记录只存本机，**不会写回 Anki**，也不兼容 Anki 的导出格式。 |
+| 调度算法 | 导入后所有卡片由 Fiche 内置的 **FSRS-6** 安排复习。Anki 的复习到期日（`crt` + `due` 天）、学习到期时间、`reps/lapses` 与暂停状态会被还原；有 `cards.data` 的 FSRS `s`/`d` 时直接采用，否则由 `ivl` 与 ease 近似稳定度 / 难度。导入后 Fiche 继续用自带 FSRS-6 排程，之后与 Anki 的到期时间**不保证一致**。 |
+| 回写 | 支持导出 **Anki 兼容 `.apkg`**（含调度列、FSRS 记忆状态 `cards.data`、revlog 与媒体），可导入 Anki / AnkiDroid 并同步到 AnkiWeb；不做 AnkiWeb 自动同步、不做 AnkiHub 登录，也不直接回写本机已有的 Anki 集合。 |
 | 卡组选项 | 不读取 Anki 的每日新卡上限、复习上限、学习步骤、易度加成等卡组选项；Fiche 使用自己的 FSRS-6 默认参数与可选的固定评分间隔。 |
 | 筛选卡组 / 动态卡组 | 只作为普通卡组导入，不重新计算筛选条件。 |
 | 笔记编辑 | 卡片库只读：可以搜索和浏览卡片，但不能在应用内修改笔记正文、标签或重置单卡进度；需要修改时请回到 Anki 等工具编辑后重新导入（已学进度保留）。 |
 | 笔记类型 / 卡组管理 | 不支持在应用内新建卡组、移动卡片、合并卡组；卡组结构来自导入的 `.apkg`。 |
-| 备份恢复 | 可以**导出** `.zip` 备份（数据库 + 媒体），但**还没有做从备份恢复**。 |
-| AnkiWeb / AnkiHub | 不支持任何同步或共享卡组订阅。 |
+| 备份恢复 | 支持 `.zip` 导出与恢复（数据库 + 媒体 + 清单）；恢复会整体替换本机全部卡包、进度、媒体与设置，需二次确认，失败时回滚。备份**不包含自定义字体文件**与已下载 APK；不实现自动云备份。 |
+| AnkiWeb / AnkiHub | 不实现账号登录、自动同步或共享卡组订阅（两者均无面向第三方备份的公开稳定接口）；提供带进度 `.apkg` 的双向导入导出 + 官方 Anki / AnkiDroid 桥接流程，详见 [docs/ankiweb-ankihub.md](docs/ankiweb-ankihub.md)。 |
 
-统计口径（v0.10.0）：
+统计口径（v1.1.0）：
 
 - 「今日新学」= 第一次复习发生在今天的卡片数（同一天多次评分仍只算一次）；「今日复习」= 今天至少评分一次、且首次复习早于今天的卡片数；「今日评分」= 今天 `revlogs` 的行数。历史曲线按同一口径逐日聚合。
 - 预测只统计已复习过（`last_review` 非空）且未暂停的卡片，按 `due` 落在哪个本机自然日计数；到期早于今天的全部归入今天；窗口之外的不显示。从未复习的新卡不计入预测，只显示「待学新卡」张数。
 - 「连续」= 从今天（若今天还没复习则从昨天）往前连续有复习记录的天数；今天尚未复习不会立即断签。
+- 选定单个卡包后，以上所有统计只聚合该卡包下卡组（`包名` 与 `包名::…`）的卡片与日志；选「全部卡包」时为全局。
 
 ### 字段映射与自定义字段
 
@@ -101,6 +120,7 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 - **严格一对一**：每个原始字段只对应一个目标（内置分类、自定义字段或未使用）；每个内置分类、每个自定义字段也至多被一个原始字段使用。把一个字段改成已被占用的内置分类时：如果它自己原来也是内置字段，两者互换；否则被占用的字段变为「未使用」。
 - 自定义字段的正文保存在 `notes.extras` 中并带分类 `key`（自定义字段 id）；内置附加分类同样带 `key`（角色名）。删除映射后字段不再出现在卡片上，但原始字段值仍保存在 `notes.raw_fields`，恢复映射或改成其他目标后自动重新生成正文。
 - 修改映射会立即重写该笔记类型所有笔记的字段与 `extras`（依据保存的 `raw_fields`），**卡片行与复习进度不变**。
+- **schema v5 → v6 迁移**：为 `note_types` 增加 `choice_spec`、为 `notes` 增加 `choice`；旧库升级时先补列（幂等检查），再执行 v4→v5 映射迁移，已有卡片与进度不变。
 - **schema v4 → v5 迁移**（旧版本升级首次打开自动执行）：旧「附加」（`EXTRA`）字段与未被禁用/未删除的自定义字段全部转为各自独立的自定义字段；被禁用的内置分类、被删除的自定义字段以及禁用后的 `EXTRA` 变为「未使用」；重复映射到同一内置分类的字段（第一个除外）转为自定义字段；`package_config` 的卡面/答案 key 同步改写为新自定义字段 id，旧笔记的 `extras` 按新映射重写。v4 的自定义字段显示名（如 `Conjugacion`）会保留。
 - **删除卡包**会删除该包的全部卡组、卡片、复习记录、孤立笔记、`note_types`、包配置与重命名别名，并清理主页折叠状态；解压出来的媒体文件与全局设置（主题、字体、评分间隔）保留。
 
@@ -190,24 +210,28 @@ AnkiDroid 的卡片界面依赖 WebView 渲染用户模板 HTML/CSS/JS。Fiche �
 ```
 app/     Android 应用（Compose + Material3）
   data/    FicheDb / FicheMigration（v4→v5 迁移）/ AndroidSqlDriver / FicheStore / Domain / PackageImporter / StudyStats（统计纯计算）
+           AnkiTransfer（Anki 调度映射、Fiche 扩展编解码、PackageExporter）/ BackupArchive / BackupManager
   ui/      FicheApp（导航 + 主题）/ FicheController（状态机）/ 各 Screen（含 StatsScreen）/ Blocks / FieldMappingDialogs
   ui/theme/Theme（MaterialTheme + 卡片排版 LocalCardTypography）、CustomFont（字体加载、回退与 FontScope）
   update/  Updater（GitHub Releases 检查、解析、APK 下载与备用镜像回退）
-  src/test/ UpdaterTest（版本比较、镜像回退）、HomeGroupingTest（卡包 / 卡册 / 卡组分组）、
-            FieldMappingStoreTest（映射编解码、extras 兼容、v4→v5 迁移）、StudyStatsTest（统计聚合）
-apkg/    纯 JVM 的 .apkg 解析模块（无 Android 依赖，JUnit 可单测）
+  src/test/ UpdaterTest、HomeGroupingTest、FieldMappingStoreTest、StudyStatsTest、StringsTest、
+            ThemePaletteTest、AnkiTransferTest（进度映射 / 扩展编解码）、BackupArchiveTest（备份校验 / 路径穿越）
+apkg/    纯 JVM 的 .apkg 解析 + 导出模块（ProtoReader、zstd 媒体、Anki 旧版 schema 11 导出，无 Android 依赖）
 srs/     纯 JVM 的 FSRS-6 调度器（与 py-fsrs 对齐，黄金序列单测）
-render/  纯 JVM 的降级 HTML 解析 + 字段映射猜测 / 一对一映射模型 + 四种版式渲染（jsoup）
-docs/    图标源文件与界面截图
-samples/ 生成的测试卡组脚本与社区真实样本
+render/  纯 JVM 的降级 HTML 解析 + 字段映射猜测 / 一对一映射模型 + 五种版式（含选择题 ChoiceParser，jsoup）
+docs/    图标源文件、界面截图、AnkiWeb / AnkiHub 边界说明（ankiweb-ankihub.md）、选择题样本分析（mcq-analysis.md）
+samples/ 生成的测试卡组脚本与社区真实样本（samples/community/mcq 为 CC-BY-4.0 选择题样本，附 ATTRIBUTION.md）
+tools/   validate_export_with_anki.py（用官方 Anki 后端验证导出包）
+.github/workflows/ CI（单测 + Debug APK）与 Release APK（v* 标签签名发布）
 research/ 早期开源方案与竞品调研（不参与构建）
 gradle/libs.versions.toml 版本清单
 ```
 
 ## 数据与存储
 
-- 本地 SQLite（`FicheDb`，schema **v5**）：`decks` / `notes`（含 `raw_fields`）/ `note_types`（含 `roles`、`custom_fields`、`disabled`）/ `cards` / `revlogs` / `meta`。
-- `meta` 里保存：主题、自定义字体名与字体作用范围（`font_use_ui` / `font_use_cards`，`"0"` 为关闭，缺省开启）、评分间隔、包配置（`package_config:<包名>`）、主页折叠状态（`home_expanded` 卡包、`home_expanded_volumes` 卡册）与卡包显示别名（`package_alias:<包名>`）等。
+- 本地 SQLite（`FicheDb`，schema **v6**）：`decks` / `notes`（含 `raw_fields`、`choice`）/ `note_types`（含 `roles`、`custom_fields`、`disabled`、`choice_spec`）/ `cards` / `revlogs` / `meta`。
+- `meta` 里保存：主题、自定义字体名与字体作用范围（`font_use_ui` / `font_use_cards`，`"0"` 为关闭，缺省开启）、评分间隔、包配置（`package_config:<包名>`）、主页折叠状态（`home_expanded` 卡包、`home_expanded_volumes` 卡册）、卡包显示别名（`package_alias:<包名>`）、统计 / 卡片库所选卡包（`stats_package` / `browse_package`，空字符串表示全部）等。
+- Fiche 导出的 `.apkg` 在标准 zip 条目之外增加 `fiche_progress.json`，记录精确 FSRS 状态、复习日志、字段映射（含选择结构）、包配置与别名；Anki 会忽略该条目。备份 `.zip` 包含 `fiche.db`、`media/<文件名>` 与 `fiche-backup.json` 清单。
 - 从 v4 升级到 v5 时由 `FicheMigration.v4ToV5` 自动迁移：`note_types` 的 `EXTRA` / 旧自定义映射 / 被禁用分类转换为「内置 + 自定义 + 未使用」的一对一映射并回写 `roles`、`custom_fields`、`disabled="{}"`；按 `raw_fields` 重写笔记正文与 `extras` key；同步改写 `package_config` 中的旧 key。已有数据与复习进度保留。
 - 从 v3 升级到 v4 时自动 `ALTER TABLE note_types` 增加 `custom_fields`、`disabled` 两列。
 - 「统计」页不新增任何表：直接聚合 `revlogs`（按本机时区自然日分组，新学 / 复习 / 评分次数）与 `cards.due / last_review`（已学未暂停卡片的下次到期、待学新卡数）。
@@ -218,19 +242,19 @@ gradle/libs.versions.toml 版本清单
 环境：JDK 17，Android SDK（`local.properties` 指向 SDK 路径），Gradle 8.13（wrapper）。
 
 ```bash
-./gradlew :apkg:test :srs:test :render:test :app:testDebugUnitTest   # 单测 63 个
+./gradlew :apkg:test :srs:test :render:test :app:testDebugUnitTest   # 单测 87 个
 ./gradlew :app:assembleDebug                                        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease                                      # 需要 keystore.properties，见下
 ```
 
-单元测试分布（共 72 个，全部通过）：
+单元测试分布（共 87 个，全部通过）：
 
 | 模块 | 数量 | 覆盖内容 |
 | --- | --- | --- |
-| `:apkg` | 6 | 现代 / 旧版 / 第三方 `.apkg` 解析、zstd 与 protobuf 媒体清单、`ProtoReader` |
+| `:apkg` | 7 | 现代 / 旧版 / 第三方 `.apkg` 解析、zstd 与 protobuf 媒体清单、`ProtoReader`、Anki 兼容导出往返（调度 / revlog / 媒体） |
 | `:srs` | 6 | FSRS-6 与 py-fsrs 黄金序列对齐、四键评分、状态流转 |
-| `:render` | 21 | 降级 HTML、字段自动匹配与一对一映射（未匹配 → 自定义字段）、长按改映射 / 互换 / 未使用 / 恢复、自定义卡面、反向、填空 |
-| `:app` | 39 | `UpdaterTest`（12：版本比较、User-Agent、仓库常量、镜像地址拼接、检查更新与下载的回退 / 直连成功 / 404 不回退 / 全部失败）；`HomeGroupingTest`（5：路径拆分、卡册分组、直属卡组与卡册共存、单卡组包、排序）；`FieldMappingStoreTest`（7：映射编解码与悬空目标修复、extras 与旧 `EXTRA` 兼容、v4→v5 映射 / 禁用 / 重复角色迁移、`package_config` 迁移）；`StudyStatsTest`（6：今日新学 / 复习 / 评分次数区分、预测桶与逾期归并、范围截断、连续天数、历史窗口补零、同日多次复习计数）；`StringsTest`（6：五语言注册与完整性、各语言间隔格式、跟随系统匹配与回退、「卡组」文案统一）；`ThemePaletteTest`（3：明暗色调关系、主题色互异、on-color 对比度） |
+| `:render` | 26 | 降级 HTML、字段自动匹配与一对一映射、长按改映射 / 互换 / 未使用 / 恢复、自定义卡面、反向、填空，以及 `ChoiceTest`（5：星标 / 答案文本 / 字母答案 / 位掩码多选、非法回退） |
+| `:app` | 48 | 原有 39 项：`UpdaterTest`（12：版本比较、User-Agent、仓库常量、镜像地址拼接、检查更新与下载的回退 / 直连成功 / 404 不回退 / 全部失败）；`HomeGroupingTest`（5：路径拆分、卡册分组、直属卡组与卡册共存、单卡组包、排序）；`FieldMappingStoreTest`（7：映射编解码与悬空目标修复、extras 与旧 `EXTRA` 兼容、v4→v5 映射 / 禁用 / 重复角色迁移、`package_config` 迁移）；`StudyStatsTest`（6：今日新学 / 复习 / 评分次数区分、预测桶与逾期归并、范围截断、连续天数、历史窗口补零、同日多次复习计数）；`StringsTest`（6：五语言注册与完整性、各语言间隔格式、跟随系统匹配与回退、「卡组」文案统一）；`ThemePaletteTest`（3：明暗色调关系、主题色互异、on-color 对比度）；新增 `AnkiTransferTest`（6：Anki 到期 / 学习状态 / revlog 映射、导出调度约定、扩展编解码、选择结构存储编解码）与 `BackupArchiveTest`（3：清单与数据库校验、拒绝损坏 / 更新版本 / 不完整 schema、媒体路径穿越防护） |
 
 发布签名：在仓库根目录创建 `keystore.properties`（已加入 `.gitignore`，**不要提交**）：
 
@@ -253,8 +277,24 @@ cd /x/better-anki && GRADLE_USER_HOME='E:\fiche-tools\gradle-home' ./gradlew :ap
 
 版本锁定说明：Compose BOM `2026.12.00` 等最新 AndroidX 要求 AGP 9.1+，当前用 AGP 8.13.2 + Gradle 8.13，因此固定在 Compose BOM `2025.06.01`、core-ktx `1.16.0`、activity-compose `1.10.1`、lifecycle `2.9.1`；kotlinx-serialization-json 固定 `1.9.0`；compileSdk 37 / targetSdk 36 / minSdk 33。
 
+## CI/CD
+
+- **CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）**：推送到 `main`、PR 与手动触发时，在 Ubuntu + JDK 17 + Android SDK 上运行 `:apkg:test`、`:srs:test`、`:render:test`、`:app:testDebugUnitTest`，随后执行 `:app:assembleDebug` 并上传 `fiche-debug-apk` 与测试报告。
+- **CD（[.github/workflows/release.yml](.github/workflows/release.yml)）**：推送 `v*` 标签（例如 `v1.1.0`）时先跑全部单测，再解码签名密钥、生成 `keystore.properties`、构建签名的 `:app:assembleRelease`，将 `fiche-1.1.0.apk` 作为 Release 附件发布并生成 Release Notes。
+- 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 配置以下 4 个 Secret（不要把密钥文件提交到仓库）：
+
+  | Secret | 内容 |
+  | --- | --- |
+  | `ANDROID_KEYSTORE_BASE64` | 发布 keystore 文件的 base64（`base64 -w0 fiche-release.keystore`） |
+  | `KEYSTORE_PASSWORD` | keystore 密码 |
+  | `KEY_ALIAS` | 密钥别名（如 `fiche`） |
+  | `KEY_PASSWORD` | 密钥密码 |
+
+- 缺失任意签名 Secret 时 Release 任务会明确失败，不上传未签名包。发布前建议在本地先执行 `./gradlew :apkg:test :srs:test :render:test :app:testDebugUnitTest :app:assembleDebug`。
+
 ## 版本历史
 
+- **v1.1.0** — 统计 / 卡片库支持多卡包切换（全部 + 单包，选择持久化）；Anki 兼容的带学习进度 `.apkg` 导出（标准调度列、`cards.data` FSRS 状态、revlog、媒体，官方 Anki 后端验证）与 Anki 导入进度还原（到期日 / 学习状态 / 日志 / FSRS 状态）；Fiche 导出附带 `fiche_progress.json` 精确回导（状态、日志、映射、配置、别名）；备份 `.zip` 支持校验、二次确认与失败回滚的恢复；新增原生选择题版式与解析器（星标 / 答案文本 / 字母 / 位掩码，多选支持）；设置内增加 AnkiWeb / AnkiHub 迁移路径与边界说明；README 加入 GPL-3.0、powered by dsh、CI 勋章及英 / 西 / 法文翻译；新增 GitHub Actions CI 与标签 Release CD；schema v6；单元测试 87 个。
 - **v1.0.0** — 界面文案统一「卡组」；新增多语言界面（简体中文 / English / Français / Русский / Español，设置里切换或跟随系统，缺省文案回退英文）；新增浅色与深色模式各自独立的主题色（7 种预设，由种子色推导整套 Material 3 配色，跟随系统时按明暗自动切换）；新增 `StringsTest`、`ThemePaletteTest`（单元测试共 72 个）。
 - **v0.10.0** — 新增底部导航「统计」页：今日新学 / 今日复习 / 连续天数、未来 7 / 14 / 30 天复习预测柱状图（按已学卡片 FSRS-6 到期时间，逾期归入今天，待学新卡另计）、近 7 / 14 / 30 天每日新学与复习曲线（深色 / 浅色主题自适应），全部由 `StudyStatsCalculator` 从本机 `revlogs` 与卡片到期时间计算；设置页把「关于与更新」移到「危险操作」上方，并新增「给Fiche点Star」按钮（系统浏览器打开 GitHub 仓库），文案「点点Star谢谢喵」。
 - **v0.9.0** — 卡片库降级为**只读搜索与浏览**：移除单卡编辑、删除与重置进度（删除 `EditNoteScreen` 及对应数据层方法），点按笔记改为只读「卡片详情」，按当前卡包设置渲染每张卡片的卡面与答案并显示学习状态；主页「导入 .apkg」悬浮按钮随列表滚动自动隐藏（向下滚动收起，向上滚动或回到顶部恢复），空状态只保留「选择 .apkg 文件」；修复「最新到期」把从没学过的卡组也算进去的问题（现在只统计有复习记录的已到期卡片）。
@@ -267,8 +307,8 @@ cd /x/better-anki && GRADLE_USER_HOME='E:\fiche-tools\gradle-home' ./gradlew :ap
 - **v0.2.0 / M2** — `:srs` / `:render` 接入应用，媒体提取，四种版式，重导入保留排程。
 - **v0.1.0 / M1** — `.apkg` 解析、FSRS-6、降级渲染、SQLite 数据层、导入向导、学习页。
 
-路线图（之后可选）：从备份恢复；单独删除卡组；暂停 / 归档卡片；更多真实 `.apkg` 回归样本。
+路线图（之后可选）：单独删除卡组；暂停 / 归档卡片；更多真实 `.apkg` 回归样本；在官方提供稳定公开接口后再考虑 AnkiWeb / AnkiHub 自动同步。
 
 ## 许可
 
-[GPL-3.0](LICENSE)。Fiche 是独立项目，与 Anki、AnkiDroid 没有隶属关系；Anki 是 Damien Elmes 的商标。
+[GPL-3.0](LICENSE)。Fiche 是独立项目，与 Anki、AnkiDroid、AnkiWeb、AnkiHub 没有隶属关系；Anki 是 Damien Elmes 的商标。README 提供 [English](README.en.md) / [Español](README.es.md) / [Français](README.fr.md) 版本。

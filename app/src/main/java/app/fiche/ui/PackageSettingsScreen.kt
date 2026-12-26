@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import app.fiche.data.StudyOrder
 import app.fiche.render.CardDirection
 import app.fiche.render.CardLayout
@@ -48,6 +51,9 @@ import app.fiche.render.FieldRole
 import app.fiche.render.FieldTarget
 import app.fiche.i18n.FicheStrings
 import app.fiche.i18n.LocalStrings
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private data class FieldEditRequest(val noteTypeId: Long, val fieldIndex: Int)
 
@@ -67,6 +73,9 @@ fun PackageSettingsScreen(controller: FicheController) {
     var editingField by remember { mutableStateOf<FieldEditRequest?>(null) }
     var addingCustom by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    val ankiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) controller.exportAnkiPackage(uri, ui.packageName)
+    }
     val selectedType = ui.noteTypes.firstOrNull { it.id == selectedTypeId } ?: ui.noteTypes.firstOrNull()
 
     Column(
@@ -337,6 +346,28 @@ fun PackageSettingsScreen(controller: FicheController) {
                                     color = colors.onSurfaceVariant,
                                 )
                             }
+                        }
+                    }
+                }
+
+                item { SectionLabel(s.sectionBackup) }
+                item {
+                    Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                    val safe = displayName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "fiche" }
+                                    ankiLauncher.launch(safe + "-" + stamp + ".apkg")
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                            ) { Text(s.exportPackageAnkiButton) }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = s.exportAnkiHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.outline,
+                            )
                         }
                     }
                 }

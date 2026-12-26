@@ -2,6 +2,8 @@ package app.fiche.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -74,6 +77,28 @@ fun BrowseScreen(controller: FicheController) {
             shape = RoundedCornerShape(14.dp),
             textStyle = MaterialTheme.typography.bodyMedium,
         )
+        if (ui.packages.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = ui.selectedPackage == null,
+                    onClick = { controller.selectBrowsePackage(null) },
+                    label = { Text(s.allPackages) },
+                )
+                for (pkg in ui.packages) {
+                    FilterChip(
+                        selected = ui.selectedPackage == pkg,
+                        onClick = { controller.selectBrowsePackage(pkg) },
+                        label = { Text(aliases[pkg] ?: pkg) },
+                    )
+                }
+            }
+        }
         if (searching) {
             SearchResults(controller, ui, colors)
         } else {

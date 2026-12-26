@@ -2,6 +2,8 @@ package app.fiche.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,26 @@ fun StatsScreen(controller: FicheController) {
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.onBackground,
             )
+            if (ui.packages.size > 1) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = ui.selectedPackage == null,
+                        onClick = { controller.selectStatsPackage(null) },
+                        label = { Text(s.allPackages) },
+                    )
+                    for (pkg in ui.packages) {
+                        FilterChip(
+                            selected = ui.selectedPackage == pkg,
+                            onClick = { controller.selectStatsPackage(pkg) },
+                            label = { Text(controller.packageAliases[pkg] ?: pkg) },
+                        )
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(6.dp))
         when {

@@ -240,6 +240,10 @@ data class ImportResult(
     val mediaWritten: Int,
     val decksTouched: Int,
     val noteTypes: Int,
+    /** Cards whose scheduling state was taken from a Fiche extension or Anki export on first import. */
+    val progressImported: Int = 0,
+    /** Review log rows newly added from the package (deduplicated). */
+    val reviewsAdded: Int = 0,
 )
 
 /** Per note-type info shown in the import wizard. */
@@ -266,4 +270,6 @@ data class ImportPreview(
     val cardCount: Int,
     val mediaCount: Int,
     val mediaBytes: Long,
+    /** True when the package carries Fiche's own extension entry with exact progress/mappings. */
+    val hasFicheProgress: Boolean = false,
 )

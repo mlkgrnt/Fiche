@@ -15,6 +15,8 @@ sealed interface Block {
 
     /** A labelled field group, used on answer sides ("释义", "例句", or an extra field's name). */
     data class Section(val label: String, val blocks: List<Block>) : Block
+    /** A multiple-choice option row; [correct] is null before submission, then true/false on the answer side. */
+    data class Choice(val label: String, val blocks: List<Block>, val correct: Boolean? = null) : Block
     data object Divider : Block
 }
 

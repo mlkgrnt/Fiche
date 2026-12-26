@@ -3,6 +3,7 @@ package app.fiche.ui
 import android.graphics.BitmapFactory
 import android.media.MediaPlayer
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -140,6 +142,52 @@ private fun BlockView(block: Block, mediaDir: File) {
                 color = colors.primary,
             )
             BlocksView(block.blocks, mediaDir)
+        }
+
+        is Block.Choice -> {
+            val correct = block.correct
+            val accent = when (correct) {
+                true -> colors.primary
+                false -> colors.error
+                null -> colors.outlineVariant
+            }
+            Surface(
+                color = when (correct) {
+                    true -> colors.primaryContainer.copy(alpha = 0.55f)
+                    false -> colors.errorContainer.copy(alpha = 0.55f)
+                    null -> colors.surfaceContainerHigh
+                },
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, accent.copy(alpha = if (correct == null) 0.6f else 0.9f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(color = accent.copy(alpha = 0.16f), shape = CircleShape, modifier = Modifier.size(28.dp)) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = block.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (correct == null) colors.primary else accent,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.weight(1f)) {
+                        BlocksView(block.blocks, mediaDir)
+                    }
+                    if (correct != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (correct) "✓" else "✕",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = accent,
+                        )
+                    }
+                }
+            }
         }
 
         Block.Divider -> HorizontalDivider(color = colors.outlineVariant, modifier = Modifier.padding(vertical = 4.dp))

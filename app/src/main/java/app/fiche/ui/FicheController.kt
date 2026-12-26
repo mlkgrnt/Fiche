@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import app.fiche.BuildConfig
+import app.fiche.data.AndroidSqlDriver
+import app.fiche.data.BackupManager
+import app.fiche.data.BackupManifest
+import app.fiche.data.BackupArchive
 import app.fiche.data.CardRecord
 import app.fiche.data.CustomIntervals
 import app.fiche.data.DeckSummary
@@ -22,6 +26,8 @@ import app.fiche.data.NoteRow
 import app.fiche.data.NoteTypeRecord
 import app.fiche.data.PackageConfig
 import app.fiche.data.PackageImporter
+import app.fiche.data.PackageExporter
+import app.fiche.data.PreparedBackup
 import app.fiche.data.StudyCard
 import app.fiche.data.StudyOrder
 import app.fiche.data.StudyStats
@@ -87,6 +93,8 @@ data class StatsUi(
     val loading: Boolean = true,
     val stats: StudyStats? = null,
     val error: String? = null,
+    val packages: List<String> = emptyList(),
+    val selectedPackage: String? = null,
 )
 
 data class HomeUi(
@@ -110,6 +118,8 @@ data class StudyUi(
     val reviewed: Int = 0,
     val shownAtMs: Long = 0,
     val options: RenderOptions = RenderOptions(),
+    val choiceSelection: Set<Int> = emptySet(),
+    val choiceCorrect: Boolean? = null,
 ) {
     val total: Int get() = cards.size
     val current: StudyCard? get() = cards.getOrNull(index)
@@ -135,6 +145,8 @@ data class BrowseUi(
     val expandedDecks: Set<Long> = emptySet(),
     val notesByDeck: Map<Long, List<NoteRow>> = emptyMap(),
     val loadingDecks: Set<Long> = emptySet(),
+    val packages: List<String> = emptyList(),
+    val selectedPackage: String? = null,
 )
 
 /** Read-only preview of one note: its rendered cards and their schedule state. */
@@ -188,6 +200,7 @@ class FicheController(private val appContext: Context) {
         workRoot = File(appContext.cacheDir, "apkg-work"),
         mediaDir = File(appContext.filesDir, "media"),
     )
+    private val backupManager = BackupManager(appContext, helper, importer.mediaDir)
     private val intervalScheduler: FsrsScheduler
         get() = FsrsScheduler(enableFuzzing = false, desiredRetention = 0.9, customIntervals = customIntervals.asMap())
     private var session: ImportSession? = null
@@ -251,6 +264,11 @@ class FicheController(private val appContext: Context) {
         private set
     var notice by mutableStateOf<String?>(null)
         private set
+    /** Validated backup waiting for the user to confirm replacement. */
+    var pendingRestore by mutableStateOf<PreparedBackup?>(null)
+        private set
+    var restoring by mutableStateOf(false)
+        private set
 
     val currentTab: AppTab
         get() = when (screen) {
@@ -263,46 +281,52 @@ class FicheController(private val appContext: Context) {
 
     init {
         scope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                val mode = runCatching { ThemeMode.valueOf(store.getSetting(KEY_THEME) ?: ThemeMode.SYSTEM.name) }
-                    .getOrDefault(ThemeMode.SYSTEM)
-                val expanded = runCatching {
-                    FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED)).toSet()
-                }.getOrDefault(emptySet())
-                val expandedVolumes = runCatching {
-                    FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED_VOLUMES)).toSet()
-                }.getOrDefault(emptySet())
-                val aliases = runCatching { store.packageAliases() }.getOrDefault(emptyMap())
-                val intervals = FicheStore.decodeCustomIntervals(store.getSetting(KEY_INTERVALS))
-                val fontScope = FontScope(
-                    ui = store.getSetting(KEY_FONT_UI) != "0",
-                    cards = store.getSetting(KEY_FONT_CARDS) != "0",
-                )
-                val lightAccent = runCatching {
-                    ThemeAccent.valueOf(store.getSetting(KEY_LIGHT_ACCENT).orEmpty())
-                }.getOrDefault(ThemeAccent.INDIGO)
-                val darkAccent = runCatching {
-                    ThemeAccent.valueOf(store.getSetting(KEY_DARK_ACCENT).orEmpty())
-                }.getOrDefault(ThemeAccent.INDIGO)
-                val language = AppLanguage.fromTag(store.getSetting(KEY_LANGUAGE))
-                val (font, fontFallback) = loadStoredFont()
-                LoadedState(mode, lightAccent, darkAccent, language, expanded, expandedVolumes, aliases, intervals, font, fontScope, fontFallback)
-            }
-            themeMode = loaded.mode
-            lightAccent = loaded.lightAccent
-            darkAccent = loaded.darkAccent
-            language = loaded.language
-            strings = AllStrings.forChoice(loaded.language, Locale.getDefault().language)
-            Updater.texts = strings
-            expandedHomePackages = loaded.expanded
-            expandedHomeVolumes = loaded.expandedVolumes
-            packageAliases = loaded.aliases
-            customIntervals = loaded.intervals
-            customFont = loaded.font
-            fontScope = loaded.fontScope
+            val loaded = loadSettingsState()
+            applyLoadedState(loaded)
             if (loaded.fontFallback) notice = strings.fontFallbackOnStart
             refreshHome()
         }
+    }
+
+    private suspend fun loadSettingsState(): LoadedState = withContext(Dispatchers.IO) {
+        val mode = runCatching { ThemeMode.valueOf(store.getSetting(KEY_THEME) ?: ThemeMode.SYSTEM.name) }
+            .getOrDefault(ThemeMode.SYSTEM)
+        val expanded = runCatching {
+            FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED)).toSet()
+        }.getOrDefault(emptySet())
+        val expandedVolumes = runCatching {
+            FicheStore.decodeStringArray(store.getSetting(KEY_HOME_EXPANDED_VOLUMES)).toSet()
+        }.getOrDefault(emptySet())
+        val aliases = runCatching { store.packageAliases() }.getOrDefault(emptyMap())
+        val intervals = FicheStore.decodeCustomIntervals(store.getSetting(KEY_INTERVALS))
+        val fontScope = FontScope(
+            ui = store.getSetting(KEY_FONT_UI) != "0",
+            cards = store.getSetting(KEY_FONT_CARDS) != "0",
+        )
+        val lightAccent = runCatching {
+            ThemeAccent.valueOf(store.getSetting(KEY_LIGHT_ACCENT).orEmpty())
+        }.getOrDefault(ThemeAccent.INDIGO)
+        val darkAccent = runCatching {
+            ThemeAccent.valueOf(store.getSetting(KEY_DARK_ACCENT).orEmpty())
+        }.getOrDefault(ThemeAccent.INDIGO)
+        val language = AppLanguage.fromTag(store.getSetting(KEY_LANGUAGE))
+        val (font, fontFallback) = loadStoredFont()
+        LoadedState(mode, lightAccent, darkAccent, language, expanded, expandedVolumes, aliases, intervals, font, fontScope, fontFallback)
+    }
+
+    private fun applyLoadedState(loaded: LoadedState) {
+        themeMode = loaded.mode
+        lightAccent = loaded.lightAccent
+        darkAccent = loaded.darkAccent
+        language = loaded.language
+        strings = AllStrings.forChoice(loaded.language, Locale.getDefault().language)
+        Updater.texts = strings
+        expandedHomePackages = loaded.expanded
+        expandedHomeVolumes = loaded.expandedVolumes
+        packageAliases = loaded.aliases
+        customIntervals = loaded.intervals
+        customFont = loaded.font
+        fontScope = loaded.fontScope
     }
 
     private data class LoadedState(
@@ -368,25 +392,48 @@ class FicheController(private val appContext: Context) {
 
     // ------------------------------------------------------------------ statistics
 
-    /** Re-aggregates the whole review history (runs on IO; the calculator itself is pure). */
+    private data class StatsLoad(val packages: List<String>, val selected: String?, val stats: StudyStats)
+
+    /** Re-aggregates review history for the selected package (or all packages when none is selected). */
     fun refreshStats() {
         if (stats.stats == null) stats = stats.copy(loading = true, error = null)
+        val requested = stats.selectedPackage
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    StudyStatsCalculator.compute(
-                        events = store.reviewEvents(),
-                        reviewedCardDues = store.reviewedCardDues(),
-                        newAvailable = store.newCardCount(),
-                        now = System.currentTimeMillis(),
-                        zone = ZoneId.systemDefault(),
+                    val now = System.currentTimeMillis()
+                    val packages = groupByPackage(store.decks(now)).map { it.name }
+                    val stored = requested ?: store.getSetting(KEY_STATS_PACKAGE)?.takeIf { it.isNotBlank() }
+                    val selected = stored?.takeIf { it in packages }
+                    StatsLoad(
+                        packages = packages,
+                        selected = selected,
+                        stats = StudyStatsCalculator.compute(
+                            events = store.reviewEvents(selected),
+                            reviewedCardDues = store.reviewedCardDues(selected),
+                            newAvailable = store.newCardCount(selected),
+                            now = now,
+                            zone = ZoneId.systemDefault(),
+                        ),
                     )
                 }
             }
+            if (requested != null && stats.selectedPackage != requested) return@launch
             stats = result.fold(
-                onSuccess = { StatsUi(loading = false, stats = it) },
-                onFailure = { StatsUi(loading = false, error = strings.statsLoadFailed(it.message ?: strings.unknownError)) },
+                onSuccess = { StatsUi(loading = false, stats = it.stats, packages = it.packages, selectedPackage = it.selected) },
+                onFailure = { stats.copy(loading = false, error = strings.statsLoadFailed(it.message ?: strings.unknownError)) },
             )
+        }
+    }
+
+    /** Switches the stats tab between all packages (null) and one package, persisted across launches. */
+    fun selectStatsPackage(packageName: String?) {
+        val valid = packageName?.takeIf { it in stats.packages }
+        if (stats.selectedPackage == valid) return
+        stats = stats.copy(selectedPackage = valid, loading = true, error = null)
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { store.setSetting(KEY_STATS_PACKAGE, valid.orEmpty()) } }
+            refreshStats()
         }
     }
 
@@ -531,9 +578,42 @@ class FicheController(private val appContext: Context) {
         val ui = study ?: return
         val card = ui.current ?: return
         if (ui.revealed || ui.loading) return
+        if (card.content.choice != null) {
+            submitChoice()
+            return
+        }
         val now = System.currentTimeMillis()
         study = ui.copy(
             revealed = true,
+            previews = intervalScheduler.preview(card.srs, now),
+            shownAtMs = now,
+        )
+    }
+
+    /** Selects / deselects an option for a choice card before it is submitted. */
+    fun toggleChoice(index: Int) {
+        val ui = study ?: return
+        val card = ui.current ?: return
+        val choice = card.content.choice ?: return
+        if (ui.revealed || ui.loading || index !in choice.options.indices) return
+        val next = if (choice.multiple) {
+            if (index in ui.choiceSelection) ui.choiceSelection - index else ui.choiceSelection + index
+        } else {
+            setOf(index)
+        }
+        study = ui.copy(choiceSelection = next)
+    }
+
+    /** Grades the current selection and reveals the result with FSRS previews. */
+    fun submitChoice() {
+        val ui = study ?: return
+        val card = ui.current ?: return
+        val choice = card.content.choice ?: return
+        if (ui.revealed || ui.loading || ui.choiceSelection.isEmpty()) return
+        val now = System.currentTimeMillis()
+        study = ui.copy(
+            revealed = true,
+            choiceCorrect = choice.isCorrect(ui.choiceSelection),
             previews = intervalScheduler.preview(card.srs, now),
             shownAtMs = now,
         )
@@ -552,6 +632,8 @@ class FicheController(private val appContext: Context) {
             previews = emptyList(),
             reviewed = ui.reviewed + 1,
             shownAtMs = now,
+            choiceSelection = emptySet(),
+            choiceCorrect = null,
         )
         scope.launch {
             runCatching {
@@ -644,30 +726,65 @@ class FicheController(private val appContext: Context) {
         reloadBrowse()
     }
 
+    private data class BrowseLoad(
+        val packages: List<String>,
+        val selected: String?,
+        val decks: List<DeckSummary>,
+        val results: List<NoteRow>,
+        val byDeck: Map<Long, List<NoteRow>>,
+    )
+
     private fun reloadBrowse() {
         val snapshotQuery = browse.query
-        val expandedDecks = browse.expandedDecks
+        val requestedPackage = browse.selectedPackage
         scope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val decks = store.decks(System.currentTimeMillis())
-                    val results = if (snapshotQuery.isNotBlank()) store.searchNotes(null, snapshotQuery) else emptyList()
+                    val packages = groupByPackage(decks).map { it.name }
+                    val stored = requestedPackage ?: store.getSetting(KEY_BROWSE_PACKAGE)?.takeIf { it.isNotBlank() }
+                    val selected = stored?.takeIf { it in packages }
+                    val visibleDecks = if (selected == null) decks else decks.filter { it.packageName == selected }
+                    val visibleIds = visibleDecks.mapTo(HashSet()) { it.id }
+                    val expandedDecks = browse.expandedDecks.filter { it in visibleIds }
+                    val results = if (snapshotQuery.isNotBlank()) store.searchNotes(null, snapshotQuery, selected) else emptyList()
                     val byDeck = expandedDecks.associateWith { store.notesInDeck(it) }
-                    Triple(decks, results, byDeck)
+                    BrowseLoad(packages, selected, visibleDecks, results, byDeck)
                 }
             }
             if (browse.query != snapshotQuery) return@launch
-            result.onSuccess { (decks, results, byDeck) ->
+            if (requestedPackage != null && browse.selectedPackage != requestedPackage) return@launch
+            result.onSuccess { load ->
                 browse = browse.copy(
                     loading = false,
-                    decks = decks,
-                    searchResults = results,
-                    notesByDeck = browse.notesByDeck + byDeck,
-                    loadingDecks = browse.loadingDecks - expandedDecks,
+                    packages = load.packages,
+                    selectedPackage = load.selected,
+                    decks = load.decks,
+                    searchResults = load.results,
+                    expandedDecks = load.byDeck.keys,
+                    notesByDeck = browse.notesByDeck + load.byDeck,
+                    loadingDecks = emptySet(),
                 )
             }.onFailure {
                 browse = browse.copy(loading = false)
             }
+        }
+    }
+
+    /** Switches the card library between all packages (null) and one package. */
+    fun selectBrowsePackage(packageName: String?) {
+        val valid = packageName?.takeIf { it in browse.packages }
+        if (browse.selectedPackage == valid) return
+        browse = browse.copy(
+            selectedPackage = valid,
+            expandedDecks = emptySet(),
+            notesByDeck = emptyMap(),
+            loadingDecks = emptySet(),
+            loading = true,
+        )
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { store.setSetting(KEY_BROWSE_PACKAGE, valid.orEmpty()) } }
+            reloadBrowse()
         }
     }
 
@@ -1086,9 +1203,20 @@ class FicheController(private val appContext: Context) {
     }
 
     private fun writeBackup(uri: Uri): Int {
-        val snapshot = File(appContext.cacheDir, "backup-${System.currentTimeMillis()}.sqlite")
+        val now = System.currentTimeMillis()
+        val snapshot = File(appContext.cacheDir, "backup-" + now + ".sqlite")
         try {
-            helper.writableDatabase.execSQL("VACUUM INTO '${snapshot.absolutePath.replace("'", "''")}'")
+            helper.writableDatabase.execSQL("VACUUM INTO '" + snapshot.absolutePath.replace("'", "''") + "'")
+            val decks = store.decks(now)
+            val manifest = BackupManifest(
+                version = 1,
+                createdAtMs = now,
+                packages = groupByPackage(decks).size,
+                decks = decks.size,
+                notes = store.noteCount(),
+                cards = store.cardCount(),
+                reviews = store.reviewedSince(0),
+            )
             val raw = appContext.contentResolver.openOutputStream(uri) ?: error(strings.cannotWriteLocation)
             raw.use { out ->
                 ZipOutputStream(BufferedOutputStream(out)).use { zip ->
@@ -1099,8 +1227,12 @@ class FicheController(private val appContext: Context) {
                     }
                     put("fiche.db", snapshot)
                     var files = 1
+                    zip.putNextEntry(ZipEntry(BackupArchive.MANIFEST_ENTRY))
+                    zip.write(BackupArchive.encodeManifest(manifest).toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                    files++
                     mediaDir.listFiles()?.filter { it.isFile }?.forEach { file ->
-                        put("media/${file.name}", file)
+                        put("media/" + file.name, file)
                         files++
                     }
                     return files
@@ -1108,6 +1240,86 @@ class FicheController(private val appContext: Context) {
             }
         } finally {
             snapshot.delete()
+        }
+    }
+
+    /** Exports an Anki-importable .apkg with scheduling and review logs (optionally one package only). */
+    fun exportAnkiPackage(uri: Uri, packageName: String? = null) {
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val out = appContext.contentResolver.openOutputStream(uri) ?: error(strings.cannotWriteLocation)
+                    out.use { stream ->
+                        PackageExporter(store, AndroidSqlDriver()).export(
+                            packageName = packageName,
+                            mediaDir = mediaDir,
+                            workDir = File(appContext.cacheDir, "apkg-export"),
+                            output = stream,
+                        )
+                    }
+                }
+            }
+            result.onSuccess { stats ->
+                notice = strings.ankiExported(stats.cards, stats.revlogs)
+            }.onFailure { error ->
+                notice = strings.exportFailed(error.message ?: strings.unknownError)
+            }
+        }
+    }
+
+    /** Copies and validates a selected backup .zip; shows a confirmation dialog when valid. */
+    fun prepareRestore(uri: Uri) {
+        if (restoring) return
+        backupMessage = strings.restorePreparing
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { backupManager.prepareFromUri(uri) } }
+            result.onSuccess { prepared ->
+                pendingRestore = prepared
+                backupMessage = null
+            }.onFailure { error ->
+                backupMessage = strings.restoreFailed(error.message ?: strings.unknownError)
+            }
+        }
+    }
+
+    fun cancelRestore() {
+        val prepared = pendingRestore
+        pendingRestore = null
+        if (prepared != null) runCatching { prepared.zipFile.delete() }
+    }
+
+    /** Replaces the local database and media with the confirmed backup; rolls back on failure. */
+    fun confirmRestore() {
+        val prepared = pendingRestore ?: return
+        if (restoring) return
+        pendingRestore = null
+        restoring = true
+        backupMessage = strings.restorePreparing
+        scope.launch {
+            val result = runCatching { withContext(Dispatchers.IO) { backupManager.restore(prepared) } }
+            result.onSuccess { inspection ->
+                runCatching { session?.close() }
+                session = null
+                val loaded = runCatching { loadSettingsState() }.getOrNull()
+                if (loaded != null) applyLoadedState(loaded)
+                study = null
+                browse = BrowseUi()
+                noteDetail = null
+                packageSettings = null
+                importState = ImportUi()
+                stats = StatsUi()
+                home = HomeUi()
+                backStack.clear()
+                screen = Screen.Settings
+                initialFocusPending = false
+                backupMessage = strings.restoreDone(inspection.cardCount, inspection.reviewCount)
+                refreshHome()
+            }.onFailure { error ->
+                runCatching { refreshHome() }
+                backupMessage = strings.restoreFailed(error.message ?: strings.unknownError)
+            }
+            runCatching { prepared.zipFile.delete() }
+            restoring = false
         }
     }
 
@@ -1263,6 +1475,8 @@ class FicheController(private val appContext: Context) {
         const val KEY_FONT = "custom_font"
         const val KEY_FONT_UI = "font_use_ui"
         const val KEY_FONT_CARDS = "font_use_cards"
+        const val KEY_STATS_PACKAGE = "stats_package"
+        const val KEY_BROWSE_PACKAGE = "browse_package"
         const val MAX_FONT_BYTES = 32L * 1024 * 1024
     }
 }

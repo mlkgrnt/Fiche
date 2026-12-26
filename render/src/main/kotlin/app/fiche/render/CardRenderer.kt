@@ -25,6 +25,8 @@ data class NoteContent(
     val pronunciation: String = "",
     val image: String = "",
     val extras: List<ExtraField> = emptyList(),
+    /** Parsed multiple-choice options and correct indices; non-null only for CHOICE notes with valid data. */
+    val choice: ChoiceContent? = null,
 )
 
 data class CardRender(val front: List<Block>, val back: List<Block>)
@@ -77,7 +79,40 @@ object CardRenderer {
         CardLayout.VOCABULARY -> vocabulary(note, options)
         CardLayout.BASIC -> basic(note, options)
         CardLayout.CLOZE -> cloze(note, if (clozeOrd >= 0) clozeOrd + 1 else 0, options)
+        CardLayout.CHOICE -> if (note.choice != null) choice(note, note.choice!!) else fields(note, options)
         CardLayout.FIELDS -> fields(note, options)
+    }
+
+    /**
+     * Renders a choice note as a static question/answer preview (used by the card library).
+     * The study screen drives its own interactive option rows and uses [ChoiceContent] directly.
+     */
+    private fun choice(note: NoteContent, choice: ChoiceContent): CardRender {
+        val stem = if (note.word.isNotBlank()) AnkiHtml.parse(note.word) else emptyList()
+        fun options(markCorrect: Boolean): List<Block> = choice.options.mapIndexed { index, option ->
+            Block.Choice(
+                label = option.label,
+                blocks = listOf(Block.Paragraph(listOf(Inline.Text(option.text)))),
+                correct = if (markCorrect) index in choice.correctIndices else null,
+            )
+        }
+        val front = stem + options(false)
+        val back = ArrayList<Block>()
+        back += stem
+        back += options(true)
+        if (note.definition.isNotBlank()) {
+            back += Block.Section(RenderLabels.roleLabel(FieldRole.DEFINITION), AnkiHtml.parse(note.definition))
+        }
+        if (note.translation.isNotBlank()) {
+            back += Block.Section(RenderLabels.roleLabel(FieldRole.TRANSLATION), AnkiHtml.parse(note.translation))
+        }
+        if (note.example.isNotBlank()) {
+            back += Block.Section(RenderLabels.roleLabel(FieldRole.EXAMPLE), AnkiHtml.parse(note.example))
+        }
+        back += supportingBlocks(note.pronunciation, meta = true)
+        back += extraSections(note.extras)
+        imageBlock(note.image)?.let { back += it }
+        return CardRender(front, back)
     }
 
     // ------------------------------------------------------------------ layouts

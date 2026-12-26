@@ -109,6 +109,7 @@ enum class CardLayout(val label: String, val hint: String) {
     VOCABULARY("词汇卡", "大字词条 + 读音/词性，答案侧显示释义、翻译、例句、搭配、同义词、备注等"),
     BASIC("问答卡", "正面问题，背面答案"),
     CLOZE("填空卡", "挖空显示，答案高亮"),
+    CHOICE("选择题", "选项直接作答，支持单选 / 多选、星标或答案字段"),
     FIELDS("字段卡", "字段逐条列出，兜底版式"),
 }
 
@@ -127,6 +128,8 @@ data class FieldMapping(
     val targets: List<FieldTarget>,
     val layout: CardLayout,
     val customFields: List<CustomField> = emptyList(),
+    /** Extra structure used when [layout] is [CardLayout.CHOICE]. */
+    val choiceSpec: ChoiceSpec? = null,
 ) {
     init {
         require(fields.size == targets.size) { "fields and targets must have the same size" }
@@ -227,12 +230,15 @@ data class FieldMapping(
 
     /** Converts this mapping into the renderer's structured content for one note's fields. */
     fun toContent(fieldValues: List<String>): NoteContent {
+        val choiceFields = if (layout == CardLayout.CHOICE) choiceSpec?.dataFields.orEmpty() else emptySet()
         fun value(role: FieldRole): String {
             val i = indexOfRole(role) ?: return ""
+            if (i in choiceFields) return ""
             return fieldValues.getOrElse(i) { "" }
         }
         val extras = ArrayList<ExtraField>()
         for (i in fields.indices) {
+            if (i in choiceFields) continue
             val value = fieldValues.getOrElse(i) { "" }
             if (value.isBlank()) continue
             when (val target = targetAt(i)) {
@@ -246,6 +252,11 @@ data class FieldMapping(
                 FieldTarget.Unused -> Unit
             }
         }
+        val choice = if (layout == CardLayout.CHOICE) {
+            choiceSpec?.let { ChoiceParser.buildContent(fieldValues, it) }
+        } else {
+            null
+        }
         return NoteContent(
             layout = layout,
             word = value(FieldRole.WORD),
@@ -255,6 +266,7 @@ data class FieldMapping(
             pronunciation = value(FieldRole.PRONUNCIATION),
             image = value(FieldRole.IMAGE),
             extras = extras,
+            choice = choice,
         )
     }
 
@@ -308,7 +320,12 @@ data class FieldMapping(
          * English and Chinese field naming conventions. Raw fields that match no built-in role
          * each become their own [CustomField], named after the raw field.
          */
-        fun guess(noteTypeName: String, isCloze: Boolean, fields: List<String>): FieldMapping {
+        fun guess(
+            noteTypeName: String,
+            isCloze: Boolean,
+            fields: List<String>,
+            sampleFields: List<String> = emptyList(),
+        ): FieldMapping {
             val targets = MutableList<FieldTarget>(fields.size) { FieldTarget.Unused }
             val used = BooleanArray(fields.size)
 
@@ -350,6 +367,35 @@ data class FieldMapping(
             }
 
             val roles = resolved.mapNotNull { (it as? FieldTarget.BuiltIn)?.role }
+            if (!isCloze) {
+                val choiceSpec = ChoiceParser.detectSpec(noteTypeName, fields, sampleFields)
+                if (choiceSpec != null) {
+                    val wordIndex = resolved.indexOfFirst { it == FieldTarget.BuiltIn(FieldRole.WORD) }.takeIf { it >= 0 }
+                    val questionIndex = ChoiceParser.questionIndex(noteTypeName, fields, choiceSpec, wordIndex)
+                    val choiceTargets = ArrayList<FieldTarget>(fields.size)
+                    val choiceCustoms = ArrayList<CustomField>()
+                    for (i in fields.indices) {
+                        val rawName = fields.getOrElse(i) { "" }.trim().ifBlank { "字段 " + (i + 1) }
+                        val target = resolved[i]
+                        when {
+                            i == questionIndex -> choiceTargets += FieldTarget.BuiltIn(FieldRole.WORD)
+                            i in choiceSpec.dataFields || target == FieldTarget.BuiltIn(FieldRole.WORD) -> {
+                                val id = freshCustomId(rawName, choiceCustoms)
+                                choiceCustoms += CustomField(id, rawName)
+                                choiceTargets += FieldTarget.Custom(id)
+                            }
+                            target is FieldTarget.BuiltIn -> choiceTargets += target
+                            target is FieldTarget.Custom -> choiceTargets += target
+                            else -> {
+                                val id = freshCustomId(rawName, choiceCustoms)
+                                choiceCustoms += CustomField(id, rawName)
+                                choiceTargets += FieldTarget.Custom(id)
+                            }
+                        }
+                    }
+                    return FieldMapping(fields, choiceTargets, CardLayout.CHOICE, choiceCustoms, choiceSpec)
+                }
+            }
             val layout = when {
                 isCloze -> CardLayout.CLOZE
                 roles.any { it in VOCAB_HINTS } -> CardLayout.VOCABULARY

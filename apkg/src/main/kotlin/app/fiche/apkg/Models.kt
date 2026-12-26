@@ -12,6 +12,9 @@ class ApkgPackage internal constructor(
     val decks: List<Deck>,
     val notes: List<Note>,
     val cards: List<Card>,
+    val revlogs: List<Revlog>,
+    /** Anki collection creation timestamp in epoch seconds; review-card `due` values are day offsets from this day. */
+    val crt: Long,
     val media: List<MediaEntry>,
     private val archive: ApkgArchive,
 ) : AutoCloseable {
@@ -92,6 +95,19 @@ data class Card(
     val originalDue: Long,
     val originalDeckId: Long,
     val flags: Int,
+    /** Raw `cards.data` JSON (Anki stores FSRS memory state here under `s` / `d`). */
+    val data: String = "",
+)
+
+data class Revlog(
+    val id: Long,
+    val cardId: Long,
+    val ease: Int,
+    val interval: Int,
+    val lastInterval: Int,
+    val factor: Int,
+    val timeMs: Int,
+    val type: Int,
 )
 
 data class MediaEntry(

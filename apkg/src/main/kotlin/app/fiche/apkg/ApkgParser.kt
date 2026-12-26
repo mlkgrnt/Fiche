@@ -40,6 +40,8 @@ class ApkgParser(private val sql: SqlDriver) {
                 }
                 val notes = readNotes(session)
                 val cards = readCards(session)
+                val crt = (session.query("SELECT crt FROM col").firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+                val revlogs = readRevlogs(session)
                 return ApkgPackage(
                     metaVersion = archive.metaVersion,
                     schemaVersion = ver,
@@ -47,6 +49,8 @@ class ApkgParser(private val sql: SqlDriver) {
                     decks = decks.sortedBy { it.name },
                     notes = notes,
                     cards = cards,
+                    revlogs = revlogs,
+                    crt = crt,
                     media = archive.listMedia().sortedBy { it.name },
                     archive = archive,
                 )
@@ -194,7 +198,7 @@ class ApkgParser(private val sql: SqlDriver) {
 
     private fun readCards(s: SqlSession): List<Card> =
         s.query(
-            "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, odue, odid, flags FROM cards"
+            "SELECT id, nid, did, ord, type, queue, due, ivl, factor, reps, lapses, odue, odid, flags, data FROM cards"
         ).map { row ->
             Card(
                 id = (row[0] as Number).toLong(),
@@ -211,8 +215,26 @@ class ApkgParser(private val sql: SqlDriver) {
                 originalDue = (row[11] as Number).toLong(),
                 originalDeckId = (row[12] as Number).toLong(),
                 flags = (row[13] as Number).toInt(),
+                data = row[14] as? String ?: "",
             )
         }
+
+    private fun readRevlogs(s: SqlSession): List<Revlog> {
+        val hasTable = s.query("SELECT name FROM sqlite_master WHERE type='table' AND name='revlog'").isNotEmpty()
+        if (!hasTable) return emptyList()
+        return s.query("SELECT id, cid, ease, ivl, lastIvl, factor, time, type FROM revlog").map { row ->
+            Revlog(
+                id = (row[0] as Number).toLong(),
+                cardId = (row[1] as Number).toLong(),
+                ease = (row[2] as Number).toInt(),
+                interval = (row[3] as Number).toInt(),
+                lastInterval = (row[4] as Number).toInt(),
+                factor = (row[5] as Number).toInt(),
+                timeMs = (row[6] as Number).toInt(),
+                type = (row[7] as Number).toInt(),
+            )
+        }
+    }
 
     private companion object {
         fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
