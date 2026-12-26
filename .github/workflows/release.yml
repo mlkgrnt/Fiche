@@ -93,6 +93,17 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           cp app/build/outputs/apk/release/app-release.apk "release-assets/fiche-${version}.apk"
 
+      - name: Prepare release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "RELEASE_TITLE=Fiche v${version}" >> "$GITHUB_ENV"
+          notes="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" release-notes.md
+          else
+            printf '# Fiche v%s\n\n- Signed release APK attached.\n' "$version" > release-notes.md
+          fi
+
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
         with:
@@ -103,8 +114,9 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: ${{ env.RELEASE_TITLE }}
+          body_path: release-notes.md
           files: release-assets/fiche-*.apk
-          generate_release_notes: true
           fail_on_unmatched_files: true
 
       - name: Remove signing material

@@ -316,9 +316,6 @@ interface FicheStrings : UpdateTexts {
     val labelTotalReviews: String
     val sectionBackup: String
     val backupBody: String
-    val exportBackupButton: String
-    val packagingBackup: String
-    fun backupExported(files: Int): String
     fun exportFailed(reason: String): String
     val sectionAbout: String
     val aboutBody: String
@@ -409,7 +406,7 @@ interface FicheStrings : UpdateTexts {
     val allowInstallUnknownApps: String
     fun installerLaunchFailed(reason: String): String
 
-    // ------------------------------------------------------------------ v1.1: package switching, choices, Anki transfer & cloud backup
+    // ------------------------------------------------------------------ v1.1: package switching, choices, .apkg transfer
 
     /** Filter label meaning "all packages" when several packages exist. */
     val allPackages: String
@@ -420,21 +417,12 @@ interface FicheStrings : UpdateTexts {
     val statProgressImported: String
     val statReviewsAdded: String
     val ficheProgressBadge: String
-    val restoreBackupButton: String
+    val exportAnkiTitle: String
+    fun exportPackageOption(name: String, cards: Int): String
     val exportAnkiButton: String
     val exportAnkiHint: String
     val exportPackageAnkiButton: String
     fun ankiExported(cards: Int, reviews: Int): String
-    val restorePreparing: String
-    val restoreConfirmTitle: String
-    fun restoreConfirmBody(packages: Int, cards: Int, reviews: Int): String
-    val restoreConfirm: String
-    fun restoreDone(cards: Int, reviews: Int): String
-    fun restoreFailed(reason: String): String
-    val sectionCloud: String
-    val cloudBody: String
-    val openAnkiWeb: String
-    val openAnkiHub: String
     val importAnkiPackage: String
 
 }

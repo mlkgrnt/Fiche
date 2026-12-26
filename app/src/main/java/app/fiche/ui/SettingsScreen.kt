@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,14 +72,10 @@ fun SettingsScreen(controller: FicheController) {
     val home = controller.home
     val uriHandler = LocalUriHandler.current
     var confirmWipe by remember { mutableStateOf(false) }
-    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
-        if (uri != null) controller.exportBackup(uri)
-    }
-    val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) controller.prepareRestore(uri)
-    }
+    var showExportPicker by remember { mutableStateOf(false) }
+    var pendingExportPackage by remember { mutableStateOf<String?>(null) }
     val ankiLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri != null) controller.exportAnkiPackage(uri)
+        if (uri != null) controller.exportAnkiPackage(uri, pendingExportPackage)
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) controller.startImportFromUri(uri)
@@ -89,6 +86,14 @@ fun SettingsScreen(controller: FicheController) {
     val packageGroups = groupByPackage(home.decks)
     val packageCount = packageGroups.size
     val volumeCount = packageGroups.sumOf { it.volumes.size }
+
+    fun launchApkgExport(packageName: String?, label: String) {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        val safe = label.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }
+            .joinToString("").trim('_').ifBlank { "all" }.take(40)
+        pendingExportPackage = packageName
+        ankiLauncher.launch("fiche-$safe-$stamp.apkg")
+    }
 
     Column(
         Modifier
@@ -313,24 +318,8 @@ fun SettingsScreen(controller: FicheController) {
                         )
                         Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = {
-                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                backupLauncher.launch("fiche-backup-$stamp.zip")
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text(s.exportBackupButton) }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { restoreLauncher.launch(arrayOf("*/*")) },
-                            enabled = !controller.restoring,
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text(s.restoreBackupButton) }
-                        Spacer(Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = {
-                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                ankiLauncher.launch("fiche-anki-$stamp.apkg")
-                            },
+                            onClick = { showExportPicker = true },
+                            enabled = packageGroups.isNotEmpty(),
                             shape = RoundedCornerShape(14.dp),
                         ) { Text(s.exportAnkiButton) }
                         Spacer(Modifier.height(6.dp))
@@ -339,44 +328,11 @@ fun SettingsScreen(controller: FicheController) {
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.outline,
                         )
-                        controller.backupMessage?.let { message ->
-                            Spacer(Modifier.height(10.dp))
-                            Text(message, style = MaterialTheme.typography.bodySmall, color = colors.primary)
-                        }
-                    }
-                }
-            }
-
-            item { SectionLabel(s.sectionCloud) }
-            item {
-                Surface(color = colors.surfaceContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(
-                            text = s.cloudBody,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
                             onClick = { importLauncher.launch(arrayOf("*/*")) },
                             shape = RoundedCornerShape(14.dp),
                         ) { Text(s.importAnkiPackage) }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { uriHandler.openUri("https://ankiweb.net/") }
-                                    .onFailure { controller.postNotice(noBrowserText) }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text(s.openAnkiWeb) }
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = {
-                                runCatching { uriHandler.openUri("https://app.ankihub.net/") }
-                                    .onFailure { controller.postNotice(noBrowserText) }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text(s.openAnkiHub) }
                     }
                 }
             }
@@ -482,29 +438,38 @@ fun SettingsScreen(controller: FicheController) {
         )
     }
 
-    val pendingRestore = controller.pendingRestore
-    if (pendingRestore != null) {
-        val info = pendingRestore.inspection
+    if (showExportPicker) {
         AlertDialog(
-            onDismissRequest = { if (!controller.restoring) controller.cancelRestore() },
-            title = { Text(s.restoreConfirmTitle, style = MaterialTheme.typography.headlineSmall) },
+            onDismissRequest = { showExportPicker = false },
+            title = { Text(s.exportAnkiTitle, style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Text(
-                    s.restoreConfirmBody(info.packageCount, info.cardCount, info.reviewCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for (group in packageGroups) {
+                        val name = controller.packageAliases[group.name] ?: group.name
+                        TextButton(
+                            onClick = {
+                                showExportPicker = false
+                                launchApkgExport(group.name, name)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                s.exportPackageOption(name, group.total),
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
-                TextButton(
-                    onClick = { controller.confirmRestore() },
-                    enabled = !controller.restoring,
-                ) { Text(s.restoreConfirm, color = colors.error) }
+                TextButton(onClick = {
+                    showExportPicker = false
+                    launchApkgExport(null, "all")
+                }) { Text(s.allPackages) }
             },
             dismissButton = {
-                TextButton(
-                    onClick = { controller.cancelRestore() },
-                    enabled = !controller.restoring,
-                ) { Text(s.cancel) }
+                TextButton(onClick = { showExportPicker = false }) { Text(s.cancel) }
             },
         )
     }

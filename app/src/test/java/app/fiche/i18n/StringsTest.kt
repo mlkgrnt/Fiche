@@ -25,11 +25,9 @@ class StringsTest {
                 strings.allPackages, strings.choiceHint, strings.choiceMultipleHint, strings.choiceSubmit,
                 strings.choiceResult(true, "A"), strings.choiceResult(false, "A"),
                 strings.statProgressImported, strings.statReviewsAdded, strings.ficheProgressBadge,
-                strings.restoreBackupButton, strings.exportAnkiButton, strings.exportAnkiHint,
-                strings.exportPackageAnkiButton, strings.ankiExported(1, 1), strings.restorePreparing,
-                strings.restoreConfirmTitle, strings.restoreConfirmBody(1, 1, 1), strings.restoreConfirm,
-                strings.restoreDone(1, 1), strings.restoreFailed("x"), strings.sectionCloud,
-                strings.cloudBody, strings.openAnkiWeb, strings.openAnkiHub, strings.importAnkiPackage,
+                strings.exportAnkiTitle, strings.exportPackageOption("Deck", 3),
+                strings.exportAnkiButton, strings.exportAnkiHint, strings.exportPackageAnkiButton,
+                strings.ankiExported(1, 1), strings.importAnkiPackage, strings.sectionBackup, strings.backupBody,
             )
             assertTrue(language.name, basics.all { it.isNotBlank() })
             for (rating in Rating.entries) {

@@ -11,9 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import app.fiche.BuildConfig
 import app.fiche.data.AndroidSqlDriver
-import app.fiche.data.BackupManager
-import app.fiche.data.BackupManifest
-import app.fiche.data.BackupArchive
 import app.fiche.data.CardRecord
 import app.fiche.data.CustomIntervals
 import app.fiche.data.DeckSummary
@@ -27,7 +24,6 @@ import app.fiche.data.NoteTypeRecord
 import app.fiche.data.PackageConfig
 import app.fiche.data.PackageImporter
 import app.fiche.data.PackageExporter
-import app.fiche.data.PreparedBackup
 import app.fiche.data.StudyCard
 import app.fiche.data.StudyOrder
 import app.fiche.data.StudyStats
@@ -50,12 +46,9 @@ import app.fiche.ui.theme.FontScope
 import app.fiche.ui.theme.loadCustomFontFamily
 import app.fiche.update.ReleaseInfo
 import app.fiche.update.Updater
-import java.io.BufferedOutputStream
 import java.io.File
 import java.time.ZoneId
 import java.util.Calendar
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -200,7 +193,6 @@ class FicheController(private val appContext: Context) {
         workRoot = File(appContext.cacheDir, "apkg-work"),
         mediaDir = File(appContext.filesDir, "media"),
     )
-    private val backupManager = BackupManager(appContext, helper, importer.mediaDir)
     private val intervalScheduler: FsrsScheduler
         get() = FsrsScheduler(enableFuzzing = false, desiredRetention = 0.9, customIntervals = customIntervals.asMap())
     private var session: ImportSession? = null
@@ -258,16 +250,9 @@ class FicheController(private val appContext: Context) {
     var homeArrivalDeckId by mutableStateOf<Long?>(null)
         private set
     private var initialFocusPending = true
-    var backupMessage by mutableStateOf<String?>(null)
-        private set
     var update by mutableStateOf(UpdateUi())
         private set
     var notice by mutableStateOf<String?>(null)
-        private set
-    /** Validated backup waiting for the user to confirm replacement. */
-    var pendingRestore by mutableStateOf<PreparedBackup?>(null)
-        private set
-    var restoring by mutableStateOf(false)
         private set
 
     val currentTab: AppTab
@@ -1191,58 +1176,6 @@ class FicheController(private val appContext: Context) {
         }
     }
 
-    fun exportBackup(uri: Uri) {
-        backupMessage = strings.packagingBackup
-        scope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { writeBackup(uri) } }
-            backupMessage = result.fold(
-                onSuccess = { files -> strings.backupExported(files) },
-                onFailure = { error -> strings.exportFailed(error.message ?: strings.unknownError) },
-            )
-        }
-    }
-
-    private fun writeBackup(uri: Uri): Int {
-        val now = System.currentTimeMillis()
-        val snapshot = File(appContext.cacheDir, "backup-" + now + ".sqlite")
-        try {
-            helper.writableDatabase.execSQL("VACUUM INTO '" + snapshot.absolutePath.replace("'", "''") + "'")
-            val decks = store.decks(now)
-            val manifest = BackupManifest(
-                version = 1,
-                createdAtMs = now,
-                packages = groupByPackage(decks).size,
-                decks = decks.size,
-                notes = store.noteCount(),
-                cards = store.cardCount(),
-                reviews = store.reviewedSince(0),
-            )
-            val raw = appContext.contentResolver.openOutputStream(uri) ?: error(strings.cannotWriteLocation)
-            raw.use { out ->
-                ZipOutputStream(BufferedOutputStream(out)).use { zip ->
-                    fun put(name: String, file: File) {
-                        zip.putNextEntry(ZipEntry(name))
-                        file.inputStream().buffered().use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
-                    put("fiche.db", snapshot)
-                    var files = 1
-                    zip.putNextEntry(ZipEntry(BackupArchive.MANIFEST_ENTRY))
-                    zip.write(BackupArchive.encodeManifest(manifest).toByteArray(Charsets.UTF_8))
-                    zip.closeEntry()
-                    files++
-                    mediaDir.listFiles()?.filter { it.isFile }?.forEach { file ->
-                        put("media/" + file.name, file)
-                        files++
-                    }
-                    return files
-                }
-            }
-        } finally {
-            snapshot.delete()
-        }
-    }
-
     /** Exports an Anki-importable .apkg with scheduling and review logs (optionally one package only). */
     fun exportAnkiPackage(uri: Uri, packageName: String? = null) {
         scope.launch {
@@ -1267,62 +1200,6 @@ class FicheController(private val appContext: Context) {
         }
     }
 
-    /** Copies and validates a selected backup .zip; shows a confirmation dialog when valid. */
-    fun prepareRestore(uri: Uri) {
-        if (restoring) return
-        backupMessage = strings.restorePreparing
-        scope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { backupManager.prepareFromUri(uri) } }
-            result.onSuccess { prepared ->
-                pendingRestore = prepared
-                backupMessage = null
-            }.onFailure { error ->
-                backupMessage = strings.restoreFailed(error.message ?: strings.unknownError)
-            }
-        }
-    }
-
-    fun cancelRestore() {
-        val prepared = pendingRestore
-        pendingRestore = null
-        if (prepared != null) runCatching { prepared.zipFile.delete() }
-    }
-
-    /** Replaces the local database and media with the confirmed backup; rolls back on failure. */
-    fun confirmRestore() {
-        val prepared = pendingRestore ?: return
-        if (restoring) return
-        pendingRestore = null
-        restoring = true
-        backupMessage = strings.restorePreparing
-        scope.launch {
-            val result = runCatching { withContext(Dispatchers.IO) { backupManager.restore(prepared) } }
-            result.onSuccess { inspection ->
-                runCatching { session?.close() }
-                session = null
-                val loaded = runCatching { loadSettingsState() }.getOrNull()
-                if (loaded != null) applyLoadedState(loaded)
-                study = null
-                browse = BrowseUi()
-                noteDetail = null
-                packageSettings = null
-                importState = ImportUi()
-                stats = StatsUi()
-                home = HomeUi()
-                backStack.clear()
-                screen = Screen.Settings
-                initialFocusPending = false
-                backupMessage = strings.restoreDone(inspection.cardCount, inspection.reviewCount)
-                refreshHome()
-            }.onFailure { error ->
-                runCatching { refreshHome() }
-                backupMessage = strings.restoreFailed(error.message ?: strings.unknownError)
-            }
-            runCatching { prepared.zipFile.delete() }
-            restoring = false
-        }
-    }
-
     fun wipeAllData() {
         scope.launch {
             runCatching {
@@ -1339,10 +1216,6 @@ class FicheController(private val appContext: Context) {
 
     fun clearNotice() {
         notice = null
-    }
-
-    fun clearBackupMessage() {
-        backupMessage = null
     }
 
     fun postNotice(message: String) {
