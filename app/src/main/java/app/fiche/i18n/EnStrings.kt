@@ -352,7 +352,7 @@ object EnStrings : FicheStrings {
     override val downloadAndUpdates = "Download & updates"
     override val giveStar = "Star Fiche"
     override val starCaption = "Tap that Star, thank you meow · update checks and APK downloads live here"
-    override val licenseLine = "GPL-3.0 · GitHub is contacted only to check updates, download the APK or when you tap Star"
+    override val licenseLine = "GPL-3.0 code · CC BY-SA 4.0 icon · GitHub is contacted only to check updates, download the APK or when you tap Star"
     override val sectionDangerOperations = "Danger zone"
     override val wipeTitle = "Wipe local data"
     override val wipeBody = "Delete all decks, notes, cards, review logs and media. Theme, font, rating intervals and package settings are kept."

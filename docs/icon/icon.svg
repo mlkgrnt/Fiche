@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Fiche icon — original artwork by mlkgrnt (Fiche), © 2026 mlkgrnt.
+  Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
+  License: https://creativecommons.org/licenses/by-sa/4.0/
+  Source: https://github.com/mlkgrnt/Fiche/blob/main/docs/icon/icon.svg
+  This file is the canonical standalone artwork; no artwork changes were made here.
+-->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
   <!-- 背景层：柔和奶油粉底 -->
   <rect width="108" height="108" fill="#FFF0F5"/>

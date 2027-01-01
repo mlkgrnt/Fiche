@@ -1,16 +1,17 @@
 # Fiche
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Icon license: CC BY-SA 4.0](https://img.shields.io/badge/icon_license-CC_BY--SA_4.0-orange.svg)](docs/icon/LICENSE)
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 [![CI](https://github.com/mlkgrnt/Fiche/actions/workflows/ci.yml/badge.svg)](https://github.com/mlkgrnt/Fiche/actions/workflows/ci.yml)
 
 [简体中文](README.md) | **[English](README.en.md)** | [Español](README.es.md) | [Français](README.fr.md)
 
-<img src="docs/icon.svg" width="96" align="right" alt="Fiche icon" />
+<img src="docs/icon/icon.svg" width="96" align="right" alt="Fiche icon" />
 
 Fiche is a standalone native Android flashcard app (Kotlin + Jetpack Compose + Material3) that brings Anki decks (`.apkg`) into a clean native interface: **local import, re-typesetting by field role, and FSRS-6 scheduling**, with **multiple-choice answering, `.apkg` migration backups that carry study progress, and per-package stats and Card Library**.
 
-- Current version: **v1.1.1** (Android 13+ / API 33+, GPL-3.0)
+- Current version: **v1.1.1** (Android 13+ / API 33+; code GPL-3.0, icon CC BY-SA 4.0)
 - Offline by default: no account login, no ads, no Anki template / CSS / JS rendering; data stays on this device
 - The name comes from the French *fiche* (index card)
 
@@ -214,4 +215,7 @@ cd /x/better-anki && GRADLE_USER_HOME='E:\fiche-tools\gradle-home' ./gradlew :ap
 
 ## License
 
-[GPL-3.0](LICENSE). Fiche is an independent project and is not affiliated with Anki, AnkiDroid, AnkiWeb, or AnkiHub; Anki is a trademark of Damien Elmes. Other language versions: [简体中文](README.md) / [Español](README.es.md) / [Français](README.fr.md).
+- **Code and application**: [GPL-3.0](LICENSE).
+- **Fiche icon** (`docs/icon/icon.svg` and its Android vector derivatives; see [docs/icon/README.md](docs/icon/README.md)): [CC BY-SA 4.0](docs/icon/LICENSE), attributed to **mlkgrnt (Fiche)**. CC BY-SA 4.0 is one-way compatible with GPLv3, so the icon can ship with the GPL-3.0 app; when reusing or adapting the icon on its own, follow the attribution and share-alike requirements. The license grants no trademark rights and implies no endorsement.
+
+Fiche is an independent project and is not affiliated with Anki, AnkiDroid, AnkiWeb, or AnkiHub; Anki is a trademark of Damien Elmes. Other language versions: [简体中文](README.md) / [Español](README.es.md) / [Français](README.fr.md).

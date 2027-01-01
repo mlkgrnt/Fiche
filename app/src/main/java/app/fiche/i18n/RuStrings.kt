@@ -337,7 +337,7 @@ object RuStrings : FicheStrings by EnStrings {
     override val downloadAndUpdates = "Загрузка и обновления"
     override val giveStar = "Поставить Star"
     override val starCaption = "Поставьте Star, спасибо мяу · проверка обновлений и загрузка APK находятся здесь"
-    override val licenseLine = "GPL-3.0 · GitHub используется только для проверки обновлений, загрузки APK или перехода по кнопке Star"
+    override val licenseLine = "Код GPL-3.0 · иконка CC BY-SA 4.0 · GitHub используется только для проверки обновлений, загрузки APK или перехода по кнопке Star"
     override val sectionDangerOperations = "Опасная зона"
     override val wipeTitle = "Очистить данные на устройстве"
     override val wipeBody = "Удаляет все колоды, заметки, карточки, историю повторений и медиа. Тема, шрифт, интервалы и настройки пакетов сохраняются."

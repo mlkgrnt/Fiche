@@ -337,7 +337,7 @@ object EsStrings : FicheStrings by EnStrings {
     override val downloadAndUpdates = "Descargas y actualizaciones"
     override val giveStar = "Dar una Star"
     override val starCaption = "Dale una Star, gracias miau · la comprobación de actualizaciones y la descarga del APK están aquí"
-    override val licenseLine = "GPL-3.0 · solo se contacta con GitHub para comprobar actualizaciones, descargar el APK o al pulsar Star"
+    override val licenseLine = "Código GPL-3.0 · icono CC BY-SA 4.0 · solo se contacta con GitHub para comprobar actualizaciones, descargar el APK o al pulsar Star"
     override val sectionDangerOperations = "Zona peligrosa"
     override val wipeTitle = "Borrar los datos del dispositivo"
     override val wipeBody = "Elimina todos los mazos, notas, tarjetas, historiales y medios. Se conservan el tema, la fuente, los intervalos y los ajustes de los paquetes."

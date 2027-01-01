@@ -1,16 +1,17 @@
 # Fiche
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Icon license: CC BY-SA 4.0](https://img.shields.io/badge/icon_license-CC_BY--SA_4.0-orange.svg)](docs/icon/LICENSE)
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 [![CI](https://github.com/mlkgrnt/Fiche/actions/workflows/ci.yml/badge.svg)](https://github.com/mlkgrnt/Fiche/actions/workflows/ci.yml)
 
 简体中文 | [English](README.en.md) | [Español](README.es.md) | [Français](README.fr.md)
 
-<img src="docs/icon.svg" width="96" align="right" alt="Fiche 图标" />
+<img src="docs/icon/icon.svg" width="96" align="right" alt="Fiche 图标" />
 
 Fiche 是一个独立的 Android 原生闪卡应用（Kotlin + Jetpack Compose + Material3），把 Anki 卡组（`.apkg`）收进干净的原生界面：**本地导入、按字段角色重新排版、用 FSRS-6 安排复习**，并支持**选择题作答、带学习进度的 `.apkg` 迁移备份，以及按卡包查看统计与卡片库**。
 
-- 当前版本：**v1.1.1**（Android 13+ / API 33+，GPL-3.0）
+- 当前版本：**v1.1.1**（Android 13+ / API 33+；代码 GPL-3.0，图标 CC BY-SA 4.0）
 - 默认离线：不登录账号、不含广告、不渲染 Anki 模板 / CSS / JS，数据只存本机
 - 名字取自法语 *fiche*（索引卡）
 
@@ -214,4 +215,7 @@ cd /x/better-anki && GRADLE_USER_HOME='E:\fiche-tools\gradle-home' ./gradlew :ap
 
 ## 许可
 
-[GPL-3.0](LICENSE)。Fiche 是独立项目，与 Anki、AnkiDroid、AnkiWeb、AnkiHub 没有隶属关系；Anki 是 Damien Elmes 的商标。其他语言版本：[English](README.en.md) / [Español](README.es.md) / [Français](README.fr.md)。
+- **代码与应用程序**：[GPL-3.0](LICENSE)。
+- **Fiche 图标**（`docs/icon/icon.svg` 及其 Android 矢量衍生资源，详见 [docs/icon/README.md](docs/icon/README.md)）：[CC BY-SA 4.0](docs/icon/LICENSE)，署名 **mlkgrnt（Fiche）**。CC BY-SA 4.0 与 GPLv3 单向兼容，因此图标可随 GPL-3.0 应用一起分发；单独复用或改编图标时，请遵守署名与相同方式共享要求，许可不授予商标权或暗示背书。
+
+Fiche 是独立项目，与 Anki、AnkiDroid、AnkiWeb、AnkiHub 没有隶属关系；Anki 是 Damien Elmes 的商标。其他语言版本：[English](README.en.md) / [Español](README.es.md) / [Français](README.fr.md)。

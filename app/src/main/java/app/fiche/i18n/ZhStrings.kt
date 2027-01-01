@@ -357,7 +357,7 @@ object ZhStrings : FicheStrings {
     override val downloadAndUpdates = "下载与更新"
     override val giveStar = "给Fiche点Star"
     override val starCaption = "点点Star谢谢喵 · 检查更新与下载 APK 都在这里"
-    override val licenseLine = "GPL-3.0 · 仅检查更新、下载安装包或点击 Star 时访问 GitHub"
+    override val licenseLine = "GPL-3.0 · 图标 CC BY-SA 4.0 · 仅检查更新、下载安装包或点击 Star 时访问 GitHub"
     override val sectionDangerOperations = "危险操作"
     override val wipeTitle = "清空本机数据"
     override val wipeBody = "删除全部卡组、笔记、卡片、复习记录与媒体文件，主题、字体、评分间隔和包设置会保留。"
@@ -466,4 +466,3 @@ object ZhStrings : FicheStrings {
     override fun ankiExported(cards: Int, reviews: Int) = "已导出 .apkg：$cards 张卡片、$reviews 条复习记录"
     override val importAnkiPackage = "导入 .apkg"
 }
-

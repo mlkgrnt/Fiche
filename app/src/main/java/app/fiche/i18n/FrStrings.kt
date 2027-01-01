@@ -337,7 +337,7 @@ object FrStrings : FicheStrings by EnStrings {
     override val downloadAndUpdates = "Téléchargement et mises à jour"
     override val giveStar = "Mettre une Star"
     override val starCaption = "Une petite Star, merci miaou · la vérification des mises à jour et le téléchargement de l'APK sont ici"
-    override val licenseLine = "GPL-3.0 · GitHub n'est contacté que pour vérifier les mises à jour, télécharger l'APK ou ouvrir une Star"
+    override val licenseLine = "Code GPL-3.0 · icône CC BY-SA 4.0 · GitHub n'est contacté que pour vérifier les mises à jour, télécharger l'APK ou ouvrir une Star"
     override val sectionDangerOperations = "Zone dangereuse"
     override val wipeTitle = "Effacer les données locales"
     override val wipeBody = "Supprime tous les decks, notes, cartes, historiques et médias. Le thème, la police, les intervalles et les réglages des paquets sont conservés."
